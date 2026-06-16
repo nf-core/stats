@@ -7,6 +7,12 @@ SELECT
     parse_error,
     errors,
     warnings,
+    prints_help,
+    workflow_output_state,
+    workflow_output,
+    publishdir,
+    commit_sha,
+    nextflow_version,
     updated_at
 FROM strict_syntax.strict_syntax_pipelines
 ORDER BY
