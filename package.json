@@ -7,6 +7,7 @@
     "dev": "evidence dev --open /",
     "test": "evidence build",
     "sources": "evidence sources",
+    "sources:strict": "evidence sources --strict",
     "preview": "evidence preview"
   },
   "engines": {
@@ -21,5 +22,8 @@
     "@evidence-dev/duckdb": "^2.0.0",
     "@evidence-dev/evidence": "^40.1.6",
     "@evidence-dev/motherduck": "^1.0.5"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
   }
 }
