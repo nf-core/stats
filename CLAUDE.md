@@ -42,7 +42,7 @@ uv run python slack_pipeline.py   # Run Slack stats collection
 - `pipeline/` - DLT data pipelines for collecting stats
 - `pages/` - Evidence.dev markdown pages with SQL queries and visualizations
 - `sources/` - Database connection configurations
-- `.github/workflows/` - GitHub Actions for daily pipeline runs and Netlify builds
+- `.github/workflows/` - GitHub Actions for daily pipeline runs and Cloudflare deploys
 
 ### Database Schema
 
@@ -65,12 +65,17 @@ Required secrets for pipelines (set in GitHub Actions or local `.env`):
 - `DESTINATION__MOTHERDUCK__CREDENTIALS__PASSWORD` - MotherDuck token
 - `AWS_ROLE_ARN` - IAM role (assumed via OIDC in CI) with `ses:ListContacts` for the `newsletter` pipeline
 
+Required secrets for the Cloudflare deploy (GitHub Actions):
+
+- `MOTHERDUCK_TOKEN` - read access for `npm run sources`
+- `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` - deploy the Worker in `wrangler.jsonc`
+
 ## Development Notes
 
 - Evidence pages use SQL queries embedded in markdown to fetch data
 - The GitHub pipeline uses incremental loading with merge strategy to update existing records
 - Pipelines run daily via GitHub Actions and are monitored with runitor
-- The frontend is deployed to Netlify and rebuilt daily after pipeline runs
+- The frontend is deployed to Cloudflare Workers by `.github/workflows/deploy-cloudflare.yml` after each pipeline run
 
 ## Agent skills
 

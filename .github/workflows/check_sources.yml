@@ -29,4 +29,4 @@ jobs:
       # Plain `evidence sources` exits 0 even when a query fails; --strict does not.
       - env:
           EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_TOKEN }}
-        run: npx evidence sources --strict
+        run: npm run sources:strict

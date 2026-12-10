@@ -1,0 +1,61 @@
+name: Deploy to Cloudflare
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "pipeline/**"
+      - "docs/**"
+      - "*.md"
+      - ".github/workflows/run_pipelines.yml"
+      - ".github/workflows/check_sources.yml"
+  # Publish fresh data once the pipelines have refreshed MotherDuck. `completed`, not only
+  # success: one failed pipeline (fail-fast: false) should not hold back the others' data.
+  workflow_run:
+    workflows: ["Run All Pipelines"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Queue production deploys; never cancel one half-way.
+concurrency: deploy-cloudflare
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    if: github.repository == 'nf-core/stats' && github.event.workflow_run.event != 'pull_request'
+    environment:
+      name: cloudflare
+      url: https://stats.nf-co.re
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: package.json # resolves engines.node
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch data from MotherDuck
+        run: npm run sources:strict
+        env:
+          EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_TOKEN }}
+
+      - name: Build
+        run: npm run build
+
+      - name: Deploy to Cloudflare
+        # --no-install: use the locked wrangler, never download one.
+        run: npx --no-install wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
