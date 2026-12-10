@@ -1,0 +1,21 @@
+// Assets-only Cloudflare Worker serving the static Evidence build (`npm run build` -> build/).
+// Deployed by .github/workflows/deploy-cloudflare.yml; embedded on https://nf-co.re/stats in an iframe.
+// DuckDB-WASM binaries exceed the 25 MiB asset limit: `npm run build` runs
+// scripts/offload-duckdb-wasm.mjs, which excludes them and redirects them to jsDelivr.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nf-core-stats",
+  "compatibility_date": "2026-11-23",
+  "assets": {
+    "directory": "./build",
+    "not_found_handling": "404-page",
+  },
+  "routes": [{ "pattern": "stats.nf-co.re", "custom_domain": true }],
+  // Production lives only on the custom domain (deployed by GitHub Actions); branch previews from
+  // Cloudflare Workers Builds are served at <branch>-nf-core-stats.<subdomain>.workers.dev.
+  "workers_dev": false,
+  "preview_urls": true,
+  "observability": {
+    "enabled": true,
+  },
+}
