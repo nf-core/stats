@@ -16,6 +16,7 @@
   },
   "type": "module",
   "private": true,
+  "packageManager": "npm@11.21.3",
   "dependencies": {
     "@evidence-dev/core-components": "^5.4.2",
     "@evidence-dev/csv": "^1.0.16",
