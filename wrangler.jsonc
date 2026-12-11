@@ -15,6 +15,8 @@
   // Cloudflare Workers Builds are served at <branch>-nf-core-stats.<subdomain>.workers.dev.
   "workers_dev": false,
   "preview_urls": true,
+  // Required by `wrangler preview`; empty because this assets-only Worker has no bindings or vars.
+  "previews": {},
   "observability": {
     "enabled": true,
   },
