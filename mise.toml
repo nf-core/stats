@@ -15,7 +15,11 @@ prek = "0.5"
 # dlt resolves a relative path against the working directory, which put the file in
 # the wrong checkout. Always absolute. The stem must be nf_core_stats_bot so the
 # `USE nf_core_stats_bot;` prefix in sources/nfcore_db/*.sql resolves.
-DESTINATION__DUCKDB__CREDENTIALS = "{{config_root}}/pipeline/.local/nf_core_stats_bot.duckdb"
+DESTINATION__DUCKDB__CREDENTIALS = "{{config_root}}/pipeline/nf_core_stats_bot.duckdb"
+
+[tasks.lock]
+description = "Refresh mise.lock after changing [tools]. CI installs exactly what it pins"
+run = "mise lock --platform linux-x64,linux-arm64,macos-arm64,macos-x64"
 
 [tasks.setup]
 description = "Install npm and Python dependencies from the lockfiles"
@@ -52,4 +56,4 @@ run = "uv run nf_core_stats github --destination duckdb --resources org_members 
 
 [tasks."pipeline:reset"]
 description = "Delete the local DuckDB file"
-run = "rm -rf pipeline/.local"
+run = "rm -f pipeline/nf_core_stats_bot.duckdb"
