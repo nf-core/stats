@@ -1,7 +1,7 @@
 name: Verify
 
-# Same checks as `mise run verify` locally (scripts/verify.sh), so an agent's
-# local green means a CI green.
+# Same command as local and agent runs, so a local green
+# means a CI green.
 "on":
   pull_request:
   push:
@@ -25,30 +25,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # Node 24 bundles npm 11, which the lockfile needs. Keep in step with mise.toml.
-      - name: Set up node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: "24"
-          cache: "npm"
+      # Installs node, uv and prek from mise.toml / mise.lock and exports
+      # the [env] section, as `mise run` does locally.
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
-        with:
-          cache-dependency-glob: |
-            **/pyproject.toml
-            **/uv.lock
-
-      - name: Install prek
-        run: uv tool install "prek>=0.5,<0.6"
-
-      - name: Install dependencies
-        run: |
-          npm ci
-          uv sync --project pipeline --locked
+      - run: mise run setup
 
       # Fork PRs get no secrets; verify.sh then skips sources:strict and says so.
       - name: Verify
         env:
           EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_TOKEN }}
-        run: bash scripts/verify.sh
+        run: mise run verify

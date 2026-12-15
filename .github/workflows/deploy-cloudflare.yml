@@ -36,11 +36,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      # Toolchain from mise.toml / mise.lock, the same as local and agent runs.
+      - name: Set up mise
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
-          node-version-file: package.json # resolves engines.node
-          cache: "npm"
+          install_args: node
 
       - name: Install dependencies
         run: npm ci

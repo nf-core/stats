@@ -43,7 +43,7 @@ DESTINATION__MOTHERDUCK__CREDENTIALS__PASSWORD                        # motherdu
 # Alternatively, use a local duckdb database for development.
 # Use an absolute path: a relative one is resolved against the working directory.
 # `mise run` sets this for you, see mise.toml.
-DESTINATION__DUCKDB__CREDENTIALS="$PWD/.local/nf_core_stats_bot.duckdb"
+DESTINATION__DUCKDB__CREDENTIALS="$PWD/nf_core_stats_bot.duckdb"
 ```
 
 The `newsletter` pipeline (subscriber counts) reads the AWS SES contact list

@@ -28,7 +28,7 @@ hashes=node_modules/.session-start.sha256
 if ! sha256sum --check --status "$hashes" 2>/dev/null; then
   rm -f "$hashes"
   mise exec -- npm ci --no-audit --no-fund
-  sha256sum .claude/hooks/session-start.sh mise.toml package.json package-lock.json >"$hashes"
+  sha256sum .claude/hooks/session-start.sh mise.toml mise.lock package.json package-lock.json >"$hashes"
 fi
 
 # Python: uv sync is a no-op when pipeline/.venv already matches uv.lock.

@@ -7,6 +7,9 @@ name: Check Sources
       - "sources/**"
       # Evidence version bumps can break the source build.
       - "package.json"
+      - "package-lock.json"
+      - "mise.toml"
+      - "mise.lock"
       - ".github/workflows/check_sources.yml"
 
 permissions:
@@ -23,6 +26,10 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
+
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install_args: node
 
       - run: npm ci
 

@@ -14,13 +14,18 @@ mise run setup        # npm ci + uv sync --locked
 mise run verify       # run this before every push
 ```
 
-`mise tasks` lists the rest: `lint`, `test`, `build`, `dev`, `pipeline:smoke`,
+`mise tasks` lists the rest: `lint`, `test`, `build`, `dev`, `lock`, `pipeline:smoke`,
 `pipeline:reset`, `verify:op`.
 
 `mise run verify` runs lint (all pre-commit hooks via prek), the pipeline tests and the
 dashboard build. It needs no secrets. When `EVIDENCE_SOURCE__nfcore_db__token` is set it
 also runs `npm run sources:strict` against live MotherDuck, and when it is not, it says so in
 its summary. Say which of the two you ran when you report a result.
+
+CI uses the same toolchain: every workflow installs it with `jdx/mise-action` from
+`mise.toml` and `mise.lock`, and the `Verify` workflow runs `mise run verify`. Don't add
+`setup-node`, `setup-uv`, nvm or fnm. To change a tool version, edit `[tools]` and run
+`mise run lock`.
 
 Claude Code cloud sessions run `.claude/hooks/session-start.sh`, which installs mise, the
 toolchain and the dependencies, so `mise run verify` works from the first prompt.
@@ -65,7 +70,7 @@ Pass the MotherDuck token as the env var. Evidence base64-decodes
 
 Never write to production MotherDuck from a local run: CI does that on `main`. Use
 `--destination duckdb`. mise sets `DESTINATION__DUCKDB__CREDENTIALS` for every task to an
-absolute path, `pipeline/.local/nf_core_stats_bot.duckdb`. A relative path writes into whatever
+absolute path, `pipeline/nf_core_stats_bot.duckdb`. A relative path writes into whatever
 directory the command ran in. The `nf_core_stats_bot` stem makes the `USE nf_core_stats_bot;`
 lines in `sources/nfcore_db/*.sql` resolve. `mise run pipeline:reset` deletes the file.
 
@@ -73,7 +78,7 @@ lines in `sources/nfcore_db/*.sql` resolve. `mise run pipeline:reset` deletes th
 
 To view local pipeline data in the dashboard, temporarily (don't commit it) set
 `sources/nfcore_db/connection.yaml` to `type: duckdb` with `options.filename:
-../../pipeline/.local/nf_core_stats_bot.duckdb`, then `npm run sources && mise run dev`. Queries
+../../pipeline/nf_core_stats_bot.duckdb`, then `npm run sources && mise run dev`. Queries
 on tables a small run doesn't fill (traffic, issues, contributors, Slack, legacy Twitter) error.
 That is expected.
 
