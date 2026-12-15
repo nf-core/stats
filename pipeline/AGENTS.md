@@ -18,7 +18,7 @@ Directly useful pages:
 - [REST API helpers / rate limits](https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api/advanced#handling-api-rate-limits)
 - [REST API incremental loading](https://dlthub.com/docs/dlt-ecosystem/verified-sources/rest_api/basic#incremental-loading)
 
-Note: these `rest_api` docs describe dlt's *declarative* source. This project uses
+Note: these `rest_api` docs describe dlt's _declarative_ source. This project uses
 hand-rolled `@dlt.resource` functions with `dlt.current.source_state()` for incremental
 state, so the declarative config is reference material, not a drop-in.
 

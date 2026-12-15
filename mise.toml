@@ -1,0 +1,55 @@
+# Toolchain and task runner for humans and coding agents.
+# `mise install && mise run setup && mise run verify` is the whole loop. See AGENTS.md.
+min_version = "2026.10.0"
+
+[tools]
+# Node 24 ships npm 11, which the lockfile needs (package.json pins npm@11.21.3);
+# npm 10, as bundled with Node 22, fails `npm ci`. Node 25 and 26 hang in the
+# SvelteKit prerender of `build:strict` on macOS, so stay on 24 locally.
+node = "24"
+# uv installs Python itself, from pipeline/.python-version.
+uv = "0"
+prek = "0.5"
+
+[env]
+# dlt resolves a relative path against the working directory, which put the file in
+# the wrong checkout. Always absolute. The stem must be nf_core_stats_bot so the
+# `USE nf_core_stats_bot;` prefix in sources/nfcore_db/*.sql resolves.
+DESTINATION__DUCKDB__CREDENTIALS = "{{config_root}}/pipeline/.local/nf_core_stats_bot.duckdb"
+
+[tasks.setup]
+description = "Install npm and Python dependencies from the lockfiles"
+run = ["npm ci", "uv sync --project pipeline --locked"]
+
+[tasks.lint]
+description = "Run every pre-commit hook (ruff, prettier, mypy, whitespace) on all files"
+run = "prek run --all-files"
+
+[tasks.test]
+description = "Run the pipeline unit tests (no secrets, no network)"
+run = "uv run --project pipeline pytest pipeline/tests -q"
+
+[tasks.build]
+description = "Build the dashboard. Without a MotherDuck token the pages render with no data"
+run = "npm run build"
+
+[tasks.verify]
+description = "Everything an agent should run before pushing. Adds live data checks when tokens are set"
+run = "bash scripts/verify.sh"
+
+[tasks."verify:op"]
+description = "verify with secrets from 1Password (needs `op` signed in to nf-core and a .env of op:// refs)"
+run = "op run --account nf-core --env-file .env -- bash scripts/verify.sh"
+
+[tasks.dev]
+description = "Start the dashboard dev server on port 3000"
+run = "npx evidence dev --port 3000"
+
+[tasks."pipeline:smoke"]
+description = "Small GitHub pipeline run into the local DuckDB file (needs a GitHub token)"
+dir = "pipeline"
+run = "uv run nf_core_stats github --destination duckdb --resources org_members --resources nfcore_pipelines"
+
+[tasks."pipeline:reset"]
+description = "Delete the local DuckDB file"
+run = "rm -rf pipeline/.local"
