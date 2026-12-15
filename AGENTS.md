@@ -1,7 +1,21 @@
 # AGENTS.md
 
-Two parts: an [Evidence](https://evidence.dev) dashboard at the repo root, and dlt data
-pipelines in `pipeline/` (see `pipeline/AGENTS.md`). Architecture: `docs/architecture.md`.
+The nf-core stats dashboard (<https://stats.nf-co.re>). Two parts:
+
+1. dlt pipelines in `pipeline/` collect data from GitHub, Slack, Semantic Scholar
+   (citations) and AWS SES (newsletter). See `pipeline/AGENTS.md`.
+2. An [Evidence](https://evidence.dev) dashboard at the repo root: markdown pages in
+   `pages/` with SQL in `sources/nfcore_db/` and `queries/`.
+
+Data flows pipelines → MotherDuck database `nf_core_stats_bot` → Evidence → a static site
+on Cloudflare Workers. Daily, `Run All Pipelines` refreshes MotherDuck (monitored with
+runitor/healthchecks.io), then `Deploy to Cloudflare` rebuilds the site. More detail:
+`docs/architecture.md`.
+
+Tables, by dlt schema: `github.{nfcore_pipelines, org_members, commit_stats, traffic_stats,
+issue_stats, contributor_stats, modules_container_conversion}`, `slack.workspace_stats`,
+`newsletter.subscriber_stats`, `citations.pipeline_citations`, and the legacy
+`twitter.account_stats`. Column docs: `pipeline/README.md`.
 
 ## Setup, check, ship
 
@@ -59,6 +73,11 @@ missing.
 | `SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN` | `github`, `citations` pipelines               |
 | `SOURCES__SLACK_PIPELINE__SLACK__API_TOKEN`   | `slack` pipeline                              |
 
+CI secrets (GitHub Actions): `GH_TOKEN_STATS_PAGE`, `SLACK_USER_TOKEN`, `MOTHERDUCK_TOKEN`
+(pipelines write with it; Check Sources, Verify and deploy read), `AWS_ROLE_ARN` (OIDC role
+with `ses:ListContacts`, newsletter only), `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+(deploy the Worker in `wrangler.jsonc`).
+
 Running a pipeline needs a real GitHub PAT. In Claude Code cloud sessions, `gh auth token`
 returns a session token that GitHub refuses (403) for `orgs/nf-core/repos`.
 
@@ -87,4 +106,13 @@ That is expected.
 - Branch, commit, open a PR against `main`. CI: `Check Sources` (`sources:strict`, on
   `sources/**` and `package.json`), `Run All Pipelines` (PRs run a 25-repo smoke into DuckDB),
   and the Cloudflare deploy after the daily pipeline run.
-- Issues, labels and rate-limit etiquette for `gh`: `docs/agents/`.
+- `main` needs one approving review from someone other than the PR author
+  (CODEOWNERS: `@nf-core/infrastructure`).
+
+## Agent skills
+
+- Issue tracker: GitHub Issues on `nf-core/stats` via `gh`, including rate-limit etiquette.
+  See `docs/agents/issue-tracker.md`.
+- Triage labels: the five default roles. See `docs/agents/triage-labels.md`.
+- Domain docs: single context, `CONTEXT.md` + `docs/adr/` at the root (not written yet).
+  See `docs/agents/domain.md`.

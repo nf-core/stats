@@ -5,7 +5,7 @@ Commands are in `pipeline/README.md` (`uv run nf_core_stats <cmd> --help`).
 Lint with `uvx ruff check` (config in `pipeline/pyproject.toml`).
 
 General project, build, and architecture guidance lives in the root `AGENTS.md`,
-`README.md`, `CLAUDE.md`, and `docs/architecture.md`.
+`README.md`, and `docs/architecture.md`.
 
 ## dlt reference
 
