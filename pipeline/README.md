@@ -40,8 +40,10 @@ SOURCES__SLACK_PIPELINE__SLACK__API_TOKEN                             # slack to
 DESTINATION__MOTHERDUCK__CREDENTIALS__DATABASE="nf_core_stats_bot"    # motherduck database name
 DESTINATION__MOTHERDUCK__CREDENTIALS__PASSWORD                        # motherduck token
 
-# Alternatively, use a local duckdb database for development
-DESTINATION__DUCKDB__CREDENTIALS="./nf_core_stats.duckdb"
+# Alternatively, use a local duckdb database for development.
+# Use an absolute path: a relative one is resolved against the working directory.
+# `mise run` sets this for you, see mise.toml.
+DESTINATION__DUCKDB__CREDENTIALS="$PWD/.local/nf_core_stats_bot.duckdb"
 ```
 
 The `newsletter` pipeline (subscriber counts) reads the AWS SES contact list
@@ -57,8 +59,9 @@ AWS_SECRET_ACCESS_KEY
 
 The credentials need `ses:ListContacts` on the `nf-core-newsletter` contact list.
 
-`dotenv` can retrieve them from 1password automatically, see `.envrc` for more details. If you
-are not using `dotenv`, you need to set these env vars manually.
+To load them from 1Password, copy `../.env.example` to `../.env` and run commands through
+`op run --account nf-core --env-file ../.env -- ...` (see the root `AGENTS.md`), or use direnv
+with `.envrc`.
 
 ## Usage
 

@@ -1,51 +1,85 @@
 # AGENTS.md
 
-General project, build, and architecture guidance lives in `README.md`, `CLAUDE.md`,
-`pipeline/README.md`, and `docs/architecture.md`. Read those first.
+Two parts: an [Evidence](https://evidence.dev) dashboard at the repo root, and dlt data
+pipelines in `pipeline/` (see `pipeline/AGENTS.md`). Architecture: `docs/architecture.md`.
 
-## Cursor Cloud specific instructions
+## Setup, check, ship
 
-This repo has two services:
+[mise](https://mise.jdx.dev) pins the toolchain (Node 24 with npm 11, uv, prek) and holds
+every task. Python comes from uv, via `pipeline/.python-version`.
 
-1. **Evidence.dev frontend** (root) — the data dashboard. Node ≥18. Standard commands are in
-   `package.json` (`npm run sources`, `npm run dev`, `npm run build`). Dev server runs on port 3000.
-2. **DLT data pipelines** (`pipeline/`) — Python collectors (GitHub / Slack / citations), managed
-   with `uv`. Standard commands are in `pipeline/README.md` (`uv run nf_core_stats <cmd> --help`).
-   Lint with `uvx ruff check` (config in `pipeline/pyproject.toml`); full hooks in `.pre-commit-config.yaml`.
+```bash
+mise install          # toolchain
+mise run setup        # npm ci + uv sync --locked
+mise run verify       # run this before every push
+```
 
-The update script already installs `uv`, runs `npm install`, and `uv sync --project pipeline`.
+`mise tasks` lists the rest: `lint`, `test`, `build`, `dev`, `pipeline:smoke`,
+`pipeline:reset`, `verify:op`.
 
-### Data source / MotherDuck caveat (most important)
+`mise run verify` runs lint (all pre-commit hooks via prek), the pipeline tests and the
+dashboard build. It needs no secrets. When `EVIDENCE_SOURCE__nfcore_db__token` is set it
+also runs `npm run sources:strict` against live MotherDuck, and when it is not, it says so in
+its summary. Say which of the two you ran when you report a result.
 
-The committed `sources/nfcore_db/connection.yaml` points at **MotherDuck** (cloud DuckDB, database
-`nf_core_stats_bot`). `npm run sources` and `npm run build` need a MotherDuck token to fetch data;
-without it those queries fail. There is no local Postgres/Redis to start — the only data backend is MotherDuck.
+Claude Code cloud sessions run `.claude/hooks/session-start.sh`, which installs mise, the
+toolchain and the dependencies, so `mise run verify` works from the first prompt.
 
-Supply the token with the env var **`EVIDENCE_SOURCE__nfcore_db__token`** (set it to the MotherDuck
-token, e.g. `export EVIDENCE_SOURCE__nfcore_db__token="$MOTHERDUCK_TOKEN"`), then run `npm run sources`
-/ `npm run dev`. Gotcha: do **not** put the raw token in `sources/nfcore_db/connection.options.yaml` —
-Evidence runs that file's values through a base64 decode, so a raw JWT makes it throw
-"Error parsing connection.options.yaml". The env-var form is set verbatim and is the reliable path.
-With the token, all source queries (GitHub, Slack, Twitter, traffic, issues, contributors) populate.
+Gotchas that cost earlier agents time:
 
-### Running fully locally without MotherDuck
+- Use Node 24 (what mise installs). Its npm 11 is what the lockfile needs: npm 10 fails
+  `npm ci`. Node 25 and 26 hang in `build:strict` on macOS.
+- `npm run test` / `npm run build` exit 0 even when every query fails for lack of data.
+  Only `sources:strict` proves the SQL works.
+- Don't commit `package-lock.json` churn from `npm install`. Use `npm ci` unless you are
+  changing dependencies.
 
-You can exercise both services end-to-end without the MotherDuck token:
+## Secrets
 
-- The DLT CLI resolves `SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN` at **import time**, so even
-  `--help` fails unless it is set. In Cloud, `gh` is authenticated, so
-  `export SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN=$(gh auth token)` works for the `github` and
-  `citations` pipelines (the `slack` pipeline needs a real Slack admin token).
-- Run a pipeline into a local DuckDB file named `nf_core_stats_bot.duckdb` so the `USE nf_core_stats_bot;`
-  prefix in `sources/nfcore_db/*.sql` resolves (DuckDB's catalog name is the file stem):
-  `DESTINATION__DUCKDB__CREDENTIALS="$PWD/nf_core_stats_bot.duckdb" uv run nf_core_stats github --destination duckdb --resources nfcore_pipelines --resources org_members`
-- Temporarily point the frontend at that file (do **not** commit this) by setting
-  `sources/nfcore_db/connection.yaml` to `type: duckdb` with `options.filename` **relative to the
-  source directory** (e.g. `../../pipeline/nf_core_stats_bot.duckdb`), then `npm run sources && npm run dev`.
+Never print a secret or commit one. The values live in 1Password (account `nf-core`,
+vault `Dev`). Copy `.env.example` to `.env` (gitignored): it holds only `op://`
+references, and `op run` resolves them for one command:
 
-Note: several source queries reference tables only filled by heavier pipeline runs
-(`github.traffic_stats`, `github.issue_stats`, `github.contributor_stats`, `slack.workspace_stats`,
-legacy `twitter.account_stats`) and one references a legacy `nf_core_dev` catalog (`pipeline_timeline`).
-These error when that data is absent — that is expected, not a setup failure. Pages backed only by
-`github.nfcore_pipelines` / `github.org_members` (e.g. `/code/pipelines`) render fully with just the
-lightweight pipeline run above.
+```bash
+mise run verify:op                                         # verify with live data
+op run --account nf-core --env-file .env -- mise run pipeline:smoke
+```
+
+Outside `op run`, the pipeline CLI ignores unresolved `op://` values and reports the token as
+missing.
+
+| Variable                                      | Used by                                       |
+| --------------------------------------------- | --------------------------------------------- |
+| `EVIDENCE_SOURCE__nfcore_db__token`           | `sources:strict`, `dev` with data (read-only) |
+| `SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN` | `github`, `citations` pipelines               |
+| `SOURCES__SLACK_PIPELINE__SLACK__API_TOKEN`   | `slack` pipeline                              |
+
+Running a pipeline needs a real GitHub PAT. In Claude Code cloud sessions, `gh auth token`
+returns a session token that GitHub refuses (403) for `orgs/nf-core/repos`.
+
+Pass the MotherDuck token as the env var. Evidence base64-decodes
+`sources/nfcore_db/connection.options.yaml`, so a raw token there fails with
+"Error parsing connection.options.yaml".
+
+## Pipelines locally
+
+Never write to production MotherDuck from a local run: CI does that on `main`. Use
+`--destination duckdb`. mise sets `DESTINATION__DUCKDB__CREDENTIALS` for every task to an
+absolute path, `pipeline/.local/nf_core_stats_bot.duckdb`. A relative path writes into whatever
+directory the command ran in. The `nf_core_stats_bot` stem makes the `USE nf_core_stats_bot;`
+lines in `sources/nfcore_db/*.sql` resolve. `mise run pipeline:reset` deletes the file.
+
+`nf_core_stats --help` works without secrets; running a pipeline needs its token.
+
+To view local pipeline data in the dashboard, temporarily (don't commit it) set
+`sources/nfcore_db/connection.yaml` to `type: duckdb` with `options.filename:
+../../pipeline/.local/nf_core_stats_bot.duckdb`, then `npm run sources && mise run dev`. Queries
+on tables a small run doesn't fill (traffic, issues, contributors, Slack, legacy Twitter) error.
+That is expected.
+
+## Shipping
+
+- Branch, commit, open a PR against `main`. CI: `Check Sources` (`sources:strict`, on
+  `sources/**` and `package.json`), `Run All Pipelines` (PRs run a 25-repo smoke into DuckDB),
+  and the Cloudflare deploy after the daily pipeline run.
+- Issues, labels and rate-limit etiquette for `gh`: `docs/agents/`.

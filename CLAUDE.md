@@ -11,23 +11,15 @@ This is the nf-core stats dashboard project. It consists of two main components:
 
 ## Build Commands
 
-### Frontend (Evidence.dev)
+Setup, verify and ship steps for agents live in `AGENTS.md`. In short:
 
 ```bash
-npm install          # Install dependencies
-npm run sources      # Refresh data sources
-npm run dev          # Start development server
-npm run build        # Build for production
-npm run test         # Run tests (builds the project)
+mise install && mise run setup   # toolchain + dependencies
+mise run verify                  # lint, tests, build; adds live data checks when tokens are set
+mise tasks                       # everything else (dev, pipeline:smoke, verify:op, ...)
 ```
 
-### Data Pipelines (Python/DLT)
-
-```bash
-cd pipeline
-uv run python github_pipeline.py  # Run GitHub stats collection
-uv run python slack_pipeline.py   # Run Slack stats collection
-```
+Pipelines: `uv run --project pipeline nf_core_stats <github|slack|citations|newsletter> --help`.
 
 ## Architecture
 
