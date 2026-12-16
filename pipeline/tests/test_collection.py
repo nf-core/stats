@@ -44,6 +44,15 @@ def test_issue_failure_cannot_advance_shared_cursor(monkeypatch):
     assert isinstance(error.value.__cause__, requests.Timeout)
 
 
+def test_citation_config_rate_limit_stops_collection(monkeypatch):
+    response = requests.Response()
+    response.status_code = 403
+    response.headers["Retry-After"] = "120"
+    monkeypatch.setattr(_github.http_client, "get", lambda *a, **kw: response)
+    with pytest.raises(_github.RateLimitError):
+        _github.get_file_contents("org", "repo", "nextflow.config", {})
+
+
 def test_wrapped_rate_limit_stops_run_and_reports_failure(monkeypatch):
     class Pipeline:
         def run(self, resource):
