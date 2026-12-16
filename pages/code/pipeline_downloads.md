@@ -63,7 +63,7 @@ colorPalette={["#53A451", "#215EBE", "#ffc107", "#C2410C", "#7C3AED"]}>
 
 ## All pipelines
 
-Click a pipeline for its own traffic page.
+Click a pipeline for its own traffic page, for example [nf-core/rnaseq](/code/pipelines/rnaseq).
 
 <DataTable data={downloads} link=detail_link search=true rows=20>
     <Column id="pipeline" title="Pipeline" align="left"/>
