@@ -132,13 +132,14 @@ jobs:
             # PR runs only: smoke mode. Caps the github pipeline at 25 repos so PR
             # feedback takes minutes instead of ~an hour, and writes to local duckdb.
             # Full-scale volume is therefore never exercised before merge.
-            EXTRA_ARGS=""
-            if [ "$PIPELINE" = "github" ]; then EXTRA_ARGS="--max-repos 25"; fi
-            uv run nf_core_stats "$PIPELINE" --destination duckdb $EXTRA_ARGS
+            EXTRA_ARGS=()
+            if [ "$PIPELINE" = "github" ]; then EXTRA_ARGS=(--max-repos 25); fi
+            uv run nf_core_stats "$PIPELINE" --destination duckdb "${EXTRA_ARGS[@]}"
           fi
 
       - name: Upload DuckDB artifacts
-        if: github.event_name == 'pull_request'
+        # Slack contains member details (including email); newsletter doesn't run on PRs.
+        if: github.event_name == 'pull_request' && (matrix.pipeline == 'github' || matrix.pipeline == 'citations')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: duckdb-${{ matrix.pipeline }}
