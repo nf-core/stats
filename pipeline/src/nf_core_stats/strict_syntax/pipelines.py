@@ -72,9 +72,7 @@ def _cached_pipeline_row(pipeline: dict, cached: dict, commit: str) -> dict:
 
 def _needs_reprocess(cached: dict) -> bool:
     needs_prints_help = (
-        cached.get("errors", 0) == 0
-        and not cached.get("parse_error", False)
-        and cached.get("prints_help") is None
+        cached.get("errors", 0) == 0 and not cached.get("parse_error", False) and cached.get("prints_help") is None
     )
     needs_output_detection = cached.get("workflow_output") is None or cached.get("publishdir") is None
     return needs_prints_help or needs_output_detection

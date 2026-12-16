@@ -1,7 +1,10 @@
 name: Lint nf-core Pipelines (Strict Syntax)
 
-on:
+"on":
   push:
+    # Only main: this job writes to the production MotherDuck database and pings healthchecks.io.
+    branches:
+      - main
     paths:
       - ".github/workflows/lint_strict_syntax.yml"
       - "pipeline/src/nf_core_stats/strict_syntax/**"
@@ -35,6 +38,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 env:
   SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ secrets.GH_TOKEN_STATS_PAGE }}
   DESTINATION__MOTHERDUCK__CREDENTIALS__DATABASE: nf_core_stats_bot
@@ -51,28 +57,25 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
 
       - name: Install Nextflow
         uses: nf-core/setup-nextflow@b4ec1bc7c16a94435159de94a05253542fddf6ef
         with:
           version: latest-everything
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+      # uv (and Python via pipeline/.python-version) from mise.toml / mise.lock.
+      - name: Set up mise
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
-          python-version: "3.12"
-          enable-cache: true
+          install_args: uv
 
       - name: Install runitor
         env:
-          RUNITOR_VERSION: "v1.3.0-build.4"
-        run: |
-          curl -fsSL -o runitor \
-            "https://github.com/bdd/runitor/releases/download/${RUNITOR_VERSION}/runitor-${RUNITOR_VERSION}-linux-amd64"
-          chmod +x runitor
-          ./runitor -version
-          sudo mv runitor /usr/local/bin/
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise use --global "github:bdd/runitor@v1.3.0-build.4" && runitor -version
 
       - name: Run strict-syntax pipeline
         run: |

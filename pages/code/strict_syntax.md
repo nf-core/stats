@@ -120,12 +120,12 @@ select * from nfcore_db.strict_syntax_subworkflows
 ## Module Error Distribution
 
 <AreaChart
-    data={module_history}
-    x=date
-    y={['errors_zero', 'errors_low', 'errors_high']}
-    title="Module Error Distribution"
-    yAxisTitle="Number of Modules"
-    seriesColors={['#2ecc71', '#f39c12', '#e74c3c']}
+data={module_history}
+x=date
+y={['errors_zero', 'errors_low', 'errors_high']}
+title="Module Error Distribution"
+yAxisTitle="Number of Modules"
+seriesColors={['#2ecc71', '#f39c12', '#e74c3c']}
 />
 
 ## Per-Module Breakdown
@@ -159,12 +159,12 @@ select * from nfcore_db.strict_syntax_subworkflows
 ## Subworkflow Error Distribution
 
 <AreaChart
-    data={subworkflow_history}
-    x=date
-    y={['errors_zero', 'errors_low', 'errors_high']}
-    title="Subworkflow Error Distribution"
-    yAxisTitle="Number of Subworkflows"
-    seriesColors={['#2ecc71', '#f39c12', '#e74c3c']}
+data={subworkflow_history}
+x=date
+y={['errors_zero', 'errors_low', 'errors_high']}
+title="Subworkflow Error Distribution"
+yAxisTitle="Number of Subworkflows"
+seriesColors={['#2ecc71', '#f39c12', '#e74c3c']}
 />
 
 ## Per-Subworkflow Breakdown
@@ -178,6 +178,7 @@ select * from nfcore_db.strict_syntax_subworkflows
 </DataTable>
 
     </Tab>
+
 </Tabs>
 
 ## About

@@ -6,11 +6,13 @@ description: Test Evidence.dev pages with agent-browser
 # Test Evidence Page
 
 ## When to Use
+
 - Verifying page renders correctly after changes
 - Checking deploy previews for PR validation
 - Debugging chart/component errors
 
 ## Prerequisites
+
 - `bunx agent-browser` available (no install needed)
 - For local: MotherDuck credentials set
 
@@ -47,14 +49,14 @@ bunx agent-browser close
 
 ## Common Commands
 
-| Command | Description |
-|---------|-------------|
-| `open <url>` | Navigate to URL |
-| `snapshot` | Get accessibility tree |
-| `screenshot <path>` | Save screenshot |
-| `scroll down <px>` | Scroll down |
-| `click <selector>` | Click element |
-| `close` | Close browser |
+| Command             | Description            |
+| ------------------- | ---------------------- |
+| `open <url>`        | Navigate to URL        |
+| `snapshot`          | Get accessibility tree |
+| `screenshot <path>` | Save screenshot        |
+| `scroll down <px>`  | Scroll down            |
+| `click <selector>`  | Click element          |
+| `close`             | Close browser          |
 
 ## Debugging Tips
 

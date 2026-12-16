@@ -192,9 +192,7 @@ def strict_syntax_source(
                         "parse_error": modules_snapshot.get("modules", {})
                         .get(item["name"], {})
                         .get("parse_error", False),
-                        "lint_output": modules_snapshot.get("modules", {})
-                        .get(item["name"], {})
-                        .get("lint_output"),
+                        "lint_output": modules_snapshot.get("modules", {}).get(item["name"], {}).get("lint_output"),
                     }
                     for item in discovered
                 ]
@@ -241,9 +239,7 @@ def strict_syntax_source(
                         "name": item["name"],
                         "html_url": item["html_url"],
                         "errors": modules_snapshot.get("subworkflows", {}).get(item["name"], {}).get("errors", 0),
-                        "warnings": modules_snapshot.get("subworkflows", {})
-                        .get(item["name"], {})
-                        .get("warnings", 0),
+                        "warnings": modules_snapshot.get("subworkflows", {}).get(item["name"], {}).get("warnings", 0),
                         "parse_error": modules_snapshot.get("subworkflows", {})
                         .get(item["name"], {})
                         .get("parse_error", False),
