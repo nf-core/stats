@@ -225,6 +225,7 @@ def issue_stats(
     updated_at: dlt.sources.incremental[str] = dlt.sources.incremental(
         "updated_at", initial_value="2010-01-01T00:00:00Z"
     ),
+    sample_issues: bool = False,
 ) -> Iterator[dict]:
     """Collect issue and PR stats with incremental comment loading"""
     logger.info(f"Collecting issue and PR stats for {len(repos)} repositories")
@@ -251,7 +252,13 @@ def issue_stats(
         )
 
         try:
-            issues = get_paginated_data(issues_url, headers)
+            if sample_issues:
+                # PR smoke databases start empty. Following every page also costs a
+                # comment lookup per issue and can exhaust the shared GitHub token.
+                sample_url = f"https://api.github.com/repos/{organization}/{name}/issues?state=all&per_page=5"
+                issues = github_request(sample_url, headers).json()
+            else:
+                issues = get_paginated_data(issues_url, headers)
             if not isinstance(issues, list):
                 continue
         except RateLimitError:
@@ -582,6 +589,7 @@ def main(
     traffic_only_active_repos: bool = False,
     traffic_max_repos: int | None = None,
     max_repos: int | None = None,
+    sample_issues: bool = False,
 ):
     """
     Run the github data ingestion pipeline
@@ -596,9 +604,14 @@ def main(
             Limit to the first N org repos across all resources (default None - all repos).
             CI smoke mode: used on PR runs only, to keep feedback fast. Production
             push/schedule runs leave this unset so the dataset stays complete.
+        sample_issues: Read only the five newest issues or PRs per repository in a disposable DuckDB smoke run.
     """
+    if sample_issues and destination != "duckdb":
+        raise ValueError("--sample-issues requires --destination duckdb")
     logger.info("Starting GitHub data pipeline...")
-    pipeline = dlt.pipeline(pipeline_name="github", destination=destination, dataset_name="github")
+    pipeline = dlt.pipeline(
+        pipeline_name="github_smoke" if sample_issues else "github", destination=destination, dataset_name="github"
+    )
 
     # Configuration
     organization = "nf-core"
@@ -634,7 +647,7 @@ def main(
                 organization, headers, repos, only_active_repos=traffic_only_active_repos, max_repos=traffic_max_repos
             ),
         ),
-        ("issue_stats", lambda: issue_stats(organization, headers, repos)),
+        ("issue_stats", lambda: issue_stats(organization, headers, repos, sample_issues=sample_issues)),
         (
             "contributor_stats",
             lambda: contributor_stats(organization, headers, repos),
