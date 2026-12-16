@@ -139,6 +139,33 @@ Counts across the `modules/nf-core/` tree of `nf-core/modules`, one row per run.
 | `modules_with_wave_containers`    | BIGINT      | `main.nf` uses `community.wave.seqera.io/library/` |
 | `modules_without_wave_containers` | BIGINT      |                                                    |
 
+### `github.workflow_runs`
+
+One row per completed GitHub Actions workflow run in each non-archived repository. Merge on
+`id`, so a re-run keeps its latest attempt. Source: `pipeline/src/nf_core_stats/workflow_runs.py`.
+GitHub has no API for the organisation's Actions usage metrics, so this is built from each
+repository's runs list. The first run backfills 30 days. Later runs keep a cursor per repository
+in dlt state and re-read from two days before it, to pick up runs that were still going. On a
+rate limit the resource stops early and loads what it read; the least recently covered
+repositories go first next time.
+
+| Column             | Type        | Notes                                                                |
+| ------------------ | ----------- | -------------------------------------------------------------------- |
+| `id`               | BIGINT      | Run id                                                               |
+| `repo`             | VARCHAR     | Repository name                                                      |
+| `workflow_id`      | BIGINT      |                                                                      |
+| `workflow_name`    | VARCHAR     | Dynamic workflows (Dependabot, Copilot) carry a per-run name         |
+| `workflow_path`    | VARCHAR     |                                                                      |
+| `event`            | VARCHAR     | `push`, `pull_request`, `schedule`, ...                              |
+| `head_branch`      | VARCHAR     |                                                                      |
+| `conclusion`       | VARCHAR     | `success`, `failure`, `cancelled`, `skipped`, ...                    |
+| `run_number`       | BIGINT      |                                                                      |
+| `run_attempt`      | BIGINT      | Attempt of the stored row                                            |
+| `created_at`       | TIMESTAMPTZ |                                                                      |
+| `run_started_at`   | TIMESTAMPTZ |                                                                      |
+| `updated_at`       | TIMESTAMPTZ |                                                                      |
+| `duration_seconds` | DOUBLE      | Wall-clock, `run_started_at` to `updated_at`. Not billed job minutes |
+
 ## `slack` schema
 
 Source: `pipeline/src/nf_core_stats/slack_pipeline.py`.
@@ -176,7 +203,8 @@ One row per run. Merge on `timestamp`.
 
 ## `citations` schema
 
-Source: `pipeline/src/nf_core_stats/citations_pipeline.py` (Semantic Scholar).
+Source: `pipeline/src/nf_core_stats/citations_pipeline.py` (Semantic Scholar) and
+`pipeline/src/nf_core_stats/publications.py` (OpenAlex).
 
 ### `citations.pipeline_citations`
 
@@ -191,6 +219,43 @@ Citation counts per pipeline paper, one row per paper per run. Merge on
 | `paper_title`                      | VARCHAR     |                                  |
 | `citation_count`                   | BIGINT      |                                  |
 | `influencial_paper_citation_count` | BIGINT      | Spelled this way in the database |
+
+### `citations.publications`
+
+Papers listed on [nf-co.re/publications](https://nf-co.re/publications) (`publications.mdx` in
+nf-core/website), looked up in [OpenAlex](https://openalex.org). One row per DOI on the page.
+Merge on `doi`. Run with `nf_core_stats citations --resources publications`; it needs no token.
+
+OpenAlex merges a preprint into its published version, so a preprint DOI and its journal DOI
+can share one `openalex_id`. Count distinct `openalex_id`, not DOIs, or a paper counts twice.
+
+| Column             | Type    | Notes                                                                                          |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------------- |
+| `doi`              | VARCHAR | Lower case, as listed on the page                                                              |
+| `title`            | VARCHAR | OpenAlex title, or the page's title when OpenAlex has no record                                |
+| `section`          | VARCHAR | Page heading: `The nf-core project`, `Nextflow`, `Nextflow ecosystem`, `Pipeline publications` |
+| `publication_date` | DATE    |                                                                                                |
+| `publication_year` | BIGINT  |                                                                                                |
+| `journal`          | VARCHAR | OpenAlex primary location                                                                      |
+| `type`             | VARCHAR | OpenAlex work type                                                                             |
+| `cited_by_count`   | BIGINT  | On `updated_at`                                                                                |
+| `openalex_id`      | VARCHAR | NULL when OpenAlex has no record                                                               |
+| `updated_at`       | DATE    | Run date                                                                                       |
+
+### `citations.publication_pipelines`
+
+Which pipeline headings a DOI is listed under. Merge on `(doi, pipeline)`. Columns `doi`,
+`pipeline` (VARCHAR, without the `nf-core/` prefix).
+
+### `citations.publication_citations_by_year`
+
+Citations a paper received in each year, from OpenAlex `counts_by_year` (the last ten years).
+Merge on `(doi, year)`. Columns `doi` (VARCHAR), `year`, `cited_by_count` (BIGINT).
+
+### `citations.publication_citation_snapshots`
+
+Total citations per DOI per run, to chart growth between yearly totals. Merge on
+`(doi, date)`. Columns `doi` (VARCHAR), `date` (DATE), `cited_by_count` (BIGINT).
 
 ## `twitter` schema (legacy)
 

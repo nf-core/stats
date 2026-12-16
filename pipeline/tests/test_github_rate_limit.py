@@ -18,10 +18,15 @@ def _stub(monkeypatch, *, rate_limited: str | None = None):
     ran = []
 
     def resource(name):
-        def gen(*_args, **_kwargs):
+        def gen(*_args, **kwargs):
             ran.append(name)
             if name == rate_limited:
-                raise RateLimitError("secondary rate limit", response=requests.Response())
+                error = RateLimitError("secondary rate limit", response=requests.Response())
+                if name == "workflow_runs":
+                    # workflow_runs ends early and reports the stop instead of raising.
+                    kwargs["rate_limited"].append(error)
+                    return
+                raise error
             yield {"name": name}
 
         return gen
@@ -38,6 +43,7 @@ def _stub(monkeypatch, *, rate_limited: str | None = None):
         "traffic_stats",
         "issue_stats",
         "contributor_stats",
+        "workflow_runs",
     ]:
         monkeypatch.setattr(github_pipeline, name, resource(name))
     return ran
@@ -59,4 +65,13 @@ def test_complete_run_succeeds(monkeypatch):
 
     github_pipeline.main(destination="duckdb")
 
-    assert len(ran) == 7
+    assert len(ran) == 8
+
+
+def test_workflow_runs_early_stop_exits_non_zero(monkeypatch):
+    ran = _stub(monkeypatch, rate_limited="workflow_runs")
+
+    with pytest.raises(RuntimeError, match="rate limit during workflow_runs"):
+        github_pipeline.main(destination="duckdb")
+
+    assert len(ran) == 8

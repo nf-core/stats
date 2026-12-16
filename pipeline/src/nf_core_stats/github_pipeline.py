@@ -16,6 +16,7 @@ from ._github import (
     get_paginated_data,
     github_request,
 )
+from .workflow_runs import workflow_runs
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -574,6 +575,7 @@ def main(
             "issue_stats",
             "contributor_stats",
             "modules_container_conversion",
+            "workflow_runs",
         ]
     ]
     | None = None,
@@ -616,6 +618,10 @@ def main(
         repos = repos[:max_repos]
         logger.info(f"Smoke mode: limited to {len(repos)} repositories")
 
+    # workflow_runs ends early on a rate limit instead of raising (see its docstring) and
+    # reports the stop here, so the run can still exit non-zero after its data loads.
+    workflow_runs_rate_limited: list[RateLimitError] = []
+
     # Define resources to run (ordered by API call intensity - least to most)
     all_resources = [
         ("org_members", lambda: org_members(organization, headers)),
@@ -632,6 +638,10 @@ def main(
         (
             "contributor_stats",
             lambda: contributor_stats(organization, headers, repos),
+        ),
+        (
+            "workflow_runs",
+            lambda: workflow_runs(organization, headers, repos, rate_limited=workflow_runs_rate_limited),
         ),
     ]
     resources_to_run = all_resources if resources is None else filter(lambda x: x[0] in resources, all_resources)
@@ -675,13 +685,15 @@ def main(
     logger.info("=== PIPELINE COMPLETION SUMMARY ===")
     logger.info(f"Total rows processed across all resources: {total_rows_processed}")
 
+    if rate_limit_stop is None and workflow_runs_rate_limited:
+        rate_limit_stop = ("workflow_runs", workflow_runs_rate_limited[0])
+
     if rate_limit_stop is not None:
         stopped_at, stop_error = rate_limit_stop
         failed = f" Failed before that: {', '.join(failed_resources)}." if failed_resources else ""
         raise RuntimeError(
-            f"GitHub data pipeline stopped early on a rate limit during {stopped_at}; it and any later "
-            f"resources were not loaded.{failed} Data already loaded is kept (merge writes), "
-            "and the next run resumes."
+            f"GitHub data pipeline stopped early on a rate limit during {stopped_at}, so the data is "
+            f"partial.{failed} Data already loaded is kept (merge writes), and the next run resumes."
         ) from stop_error
 
     if failed_resources:
