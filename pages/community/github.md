@@ -54,19 +54,45 @@ data={contributors_over_time}
 x=timestamp
 y=number_of_contributors
 title="GitHub contributors, running total">
-<ReferenceLine data={hackathons} x=start_date color=accent lineWidth=1.5 hideValue=true/>
+<EventMarkers data={hackathons} color="#236aa4" lineType="dashed" lineWidth={1.5}/>
+<EventMarkers data={trainings} color="#16a34a" lineType="dotted" lineWidth={1.5}/>
+<EventMarkers data={releases} color="#d97706" lineType="solid" lineWidth={1.5}/>
 </AreaChart>
 
 ### Commits and issues
 
-Running totals of commits and issues across all nf-core repositories. The dashed blue lines on these charts mark the start of [nf-core hackathons](https://nf-co.re/events), listed below.
+Running totals of commits and issues across all nf-core repositories. Vertical lines mark [nf-core community events](https://nf-co.re/events) and major releases — dashed blue for **hackathons**, dotted green for **trainings**, and solid amber for **major nf-core/tools releases**. Hover over a line for event details, or browse the table below.
 
 ```sql hackathons
 select
     cast(start_date as date) as start_date,
+    cast(end_date as date) as end_date,
+    event_type,
     name
 from events.nfcore_events
 where event_type = 'hackathon'
+  and cast(start_date as date) <= current_date
+```
+
+```sql trainings
+select
+    cast(start_date as date) as start_date,
+    cast(end_date as date) as end_date,
+    event_type,
+    name
+from events.nfcore_events
+where event_type = 'training'
+  and cast(start_date as date) <= current_date
+```
+
+```sql releases
+select
+    cast(start_date as date) as start_date,
+    cast(end_date as date) as end_date,
+    event_type,
+    name
+from events.nfcore_events
+where event_type = 'release'
   and cast(start_date as date) <= current_date
 ```
 
@@ -87,7 +113,9 @@ x=month
 y=num_commits
 title="Commits, running total"
 yAxisTitle="Commits">
-<ReferenceLine data={hackathons} x=start_date color=accent lineWidth=1.5 hideValue=true/>
+<EventMarkers data={hackathons} color="#236aa4" lineType="dashed" lineWidth={1.5}/>
+<EventMarkers data={trainings} color="#16a34a" lineType="dotted" lineWidth={1.5}/>
+<EventMarkers data={releases} color="#d97706" lineType="solid" lineWidth={1.5}/>
 </AreaChart>
 
 </Tab>
@@ -100,7 +128,9 @@ x=week
 y=opened_total
 title="Issues opened, running total"
 yAxisTitle="Issues">
-<ReferenceLine data={hackathons} x=start_date color=accent lineWidth=1.5 hideValue=true/>
+<EventMarkers data={hackathons} color="#236aa4" lineType="dashed" lineWidth={1.5}/>
+<EventMarkers data={trainings} color="#16a34a" lineType="dotted" lineWidth={1.5}/>
+<EventMarkers data={releases} color="#d97706" lineType="solid" lineWidth={1.5}/>
 </AreaChart>
 
 </Tab>
@@ -109,23 +139,24 @@ yAxisTitle="Issues">
 
 For open and closed issues over time, see the [Issues](/code/issues) page.
 
-#### nf-core hackathons
+#### nf-core events
 
-```sql hackathon_list
+```sql event_list
 select
     cast(start_date as date) as start_date,
     cast(end_date as date) as end_date,
+    event_type,
     name,
     url
 from events.nfcore_events
-where event_type = 'hackathon'
 order by start_date desc
 ```
 
-<DataTable data={hackathon_list} link=url rows=10>
+<DataTable data={event_list} link=url rows=10>
     <Column id="start_date" title="Start" fmt="d mmm yyyy"/>
     <Column id="end_date" title="End" fmt="d mmm yyyy"/>
+    <Column id="event_type" title="Type"/>
     <Column id="name" title="Event"/>
 </DataTable>
 
-Event dates come from the [nf-core events page](https://nf-co.re/events). To add an event, add a row to `sources/events/nfcore_events.csv`.
+Event dates come from the [nf-core events page](https://nf-co.re/events) and [nf-core/tools releases](https://github.com/nf-core/tools/releases). To add an event, add a row to `sources/events/nfcore_events.csv`.
