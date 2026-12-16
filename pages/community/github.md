@@ -50,17 +50,82 @@ order by timestamp
 ```
 
 <AreaChart
-    data={contributors_over_time}
-    x=timestamp
-    y=number_of_contributors
-/>
+data={contributors_over_time}
+x=timestamp
+y=number_of_contributors
+title="GitHub contributors, running total">
+<ReferenceLine data={hackathons} x=start_date color=accent lineWidth=1.5 hideValue=true/>
+</AreaChart>
 
-### Commits and Issues
+### Commits and issues
 
-<!-- commits, commits and issues, issues area chart -->
+Running totals of commits and issues across all nf-core repositories. The dashed blue lines on these charts mark the start of [nf-core hackathons](https://nf-co.re/events), listed below.
+
+```sql hackathons
+select
+    cast(start_date as date) as start_date,
+    name
+from events.nfcore_events
+where event_type = 'hackathon'
+  and cast(start_date as date) <= current_date
+```
+
+```sql issues_total
+select week, opened_total
+from nfcore_db.issue_backlog
+where type = 'issue'
+order by week
+```
+
+<Tabs>
+
+<Tab label="Commits">
 
 <AreaChart
-    data={code_growth_gh_commits}
-    x=month
-    y=num_commits
-/>
+data={code_growth_gh_commits}
+x=month
+y=num_commits
+title="Commits, running total"
+yAxisTitle="Commits">
+<ReferenceLine data={hackathons} x=start_date color=accent lineWidth=1.5 hideValue=true/>
+</AreaChart>
+
+</Tab>
+
+<Tab label="Issues">
+
+<AreaChart
+data={issues_total}
+x=week
+y=opened_total
+title="Issues opened, running total"
+yAxisTitle="Issues">
+<ReferenceLine data={hackathons} x=start_date color=accent lineWidth=1.5 hideValue=true/>
+</AreaChart>
+
+</Tab>
+
+</Tabs>
+
+For open and closed issues over time, see the [Issues](/code/issues) page.
+
+#### nf-core hackathons
+
+```sql hackathon_list
+select
+    cast(start_date as date) as start_date,
+    cast(end_date as date) as end_date,
+    name,
+    url
+from events.nfcore_events
+where event_type = 'hackathon'
+order by start_date desc
+```
+
+<DataTable data={hackathon_list} link=url rows=10>
+    <Column id="start_date" title="Start" fmt="d mmm yyyy"/>
+    <Column id="end_date" title="End" fmt="d mmm yyyy"/>
+    <Column id="name" title="Event"/>
+</DataTable>
+
+Event dates come from the [nf-core events page](https://nf-co.re/events). To add an event, add a row to `sources/events/nfcore_events.csv`.
