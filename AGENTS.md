@@ -15,7 +15,7 @@ runitor/healthchecks.io), then `Deploy to Cloudflare` rebuilds the site. More de
 Tables, by dlt schema: `github.{nfcore_pipelines, org_members, commit_stats, traffic_stats,
 issue_stats, contributor_stats, modules_container_conversion}`, `slack.workspace_stats`,
 `newsletter.subscriber_stats`, `citations.pipeline_citations`, and the legacy
-`twitter.account_stats`. Column docs: `pipeline/README.md`.
+`twitter.account_stats`. Columns, types and keys: `docs/database-schemas.md`.
 
 ## Setup, check, ship
 
