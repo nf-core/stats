@@ -209,12 +209,11 @@ def issue_stats(
             "Will fetch comments on next run."
         )
 
+    # last_value advances as each repo yields issues. All repos need the same lower bound.
+    since = updated_at.start_value
     for repo in repos:
         name = repo["name"]
-        issues_url = (
-            f"https://api.github.com/repos/{organization}/{name}/issues"
-            f"?state=all&per_page=100&since={updated_at.last_value}"
-        )
+        issues_url = f"https://api.github.com/repos/{organization}/{name}/issues?state=all&per_page=100&since={since}"
 
         try:
             if sample_issues:
@@ -229,15 +228,19 @@ def issue_stats(
         except RateLimitError:
             raise
         except requests.RequestException as e:
-            logger.warning(f"Failed to get issues for {name}: {e}")
-            continue
+            # GitHub returns 410 when issues are disabled. For transient failures,
+            # abort extraction so other repos cannot advance the shared cursor.
+            if e.response is not None and e.response.status_code == 410:
+                logger.info(f"Issues are disabled for {name}")
+                continue
+            raise
 
         repo_processed = processed_issues.setdefault(name, {})
 
         for issue in issues:
             is_pr = "pull_request" in issue
             created_at = datetime.strptime(issue["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            issue_key = str(issue["number"])  # Calculate close time
+            issue_key = str(issue["number"])
             closed_wait = None
             if issue["closed_at"]:
                 closed_at = datetime.strptime(issue["closed_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -267,10 +270,9 @@ def issue_stats(
                     comments = get_paginated_data(comments_url, headers)
                     if isinstance(comments, list):
                         for comment in comments:
-                            if (
-                                comment.get("user", {}).get("login")
-                                and comment["user"]["login"] != issue["user"]["login"]
-                            ):
+                            if (comment.get("user") or {}).get("login") and comment["user"]["login"] != issue["user"][
+                                "login"
+                            ]:
                                 comment_time = datetime.strptime(comment["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
                                     tzinfo=timezone.utc
                                 )
@@ -313,7 +315,7 @@ def issue_stats(
 def org_members(organization: str, headers: dict) -> Iterator[dict]:
     """Collect organization member count"""
     logger.info(f"Collecting organization member count for {organization}")
-    members_url = f"https://api.github.com/orgs/{organization}/members"
+    members_url = f"https://api.github.com/orgs/{organization}/members?per_page=100"
 
     members = get_paginated_data(members_url, headers)
     logger.info(f"Found {len(members)} members in {organization}")
@@ -331,11 +333,16 @@ def pipelines(organization: str, headers: dict, repos: list[dict]) -> Iterator[d
     except RateLimitError:
         raise
     except requests.RequestException as e:
-        logger.warning(f"Failed to get pipeline names from nf-core website: {e}")
-        return
+        logger.error(f"Failed to get pipeline names from nf-core website: {e}")
+        raise
 
-    for pipeline_name in pipeline_names.get("pipeline", []):
-        pipeline = next((repo for repo in repos if repo["name"] == pipeline_name), None)
+    names = pipeline_names["pipeline"]
+    if not names or not isinstance(names, list):
+        raise ValueError("Empty or invalid nf-core pipeline registry; refusing to reclassify repositories")
+    repos_by_name = {repo["name"]: repo for repo in repos}
+    pipeline_set = set(names)
+    for pipeline_name in names:
+        pipeline = repos_by_name.get(pipeline_name)
         if not pipeline:
             logger.warning(f"{pipeline_name} is not a pipeline")
             continue
@@ -384,7 +391,7 @@ def pipelines(organization: str, headers: dict, repos: list[dict]) -> Iterator[d
 
     # add all repos that are not pipelines to core_repos
     for repo in repos:
-        if repo["name"] not in pipeline_names.get("pipeline", []):
+        if repo["name"] not in pipeline_set:
             logger.info(f"Adding {repo['name']} to core_repos")
             yield {
                 "name": repo["name"],
@@ -519,7 +526,7 @@ def modules_container_conversion(headers: dict) -> Iterator[dict]:
     modules_without_wave = total_modules - total_with_wave if total_modules else None
 
     result = {
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "total_modules": total_modules,
         "modules_new_container_syntax": total_with_pattern,
         "modules_old_container_syntax": modules_without_pattern,
@@ -589,7 +596,7 @@ def main(
     logger.info("Checking initial rate limit status...")
     check_rate_limit(headers)
 
-    repos_url = f"https://api.github.com/orgs/{organization}/repos"
+    repos_url = f"https://api.github.com/orgs/{organization}/repos?per_page=100"
     repos = get_paginated_data(repos_url, headers)
     logger.info(f"Successfully fetched {len(repos)} repositories from GitHub API")
 
