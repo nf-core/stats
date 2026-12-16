@@ -15,10 +15,14 @@
       "groupName": "all dev dependencies",
       "automerge": true,
       "automergeType": "branch"
+    },
+    {
+      "description": "Stay on Python 3.14 until duckdb and pyarrow publish cp315 wheels. On 3.15 uv compiles both from source, so `mise run setup` takes many minutes locally and in CI. Raise allowedVersions once the wheels exist. (dependencyDashboardApproval did not drop the bump from the already-open group PR.)",
+      "matchFileNames": ["pipeline/.python-version"],
+      "matchDepNames": ["python"],
+      "allowedVersions": "<3.15"
     }
   ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
+  "dependencyDashboard": true,
   "prCreation": "not-pending"
 }
