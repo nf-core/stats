@@ -26,4 +26,6 @@ SELECT
     warnings_low / nullif(total - parse_errors, 0)::float as warnings_low_pct,
     warnings_high / nullif(total - parse_errors, 0)::float as warnings_high_pct
 FROM strict_syntax.strict_syntax_history
+-- Rows from the pre-migration pipeline (#111) have no component_type.
+WHERE component_type IS NOT NULL
 ORDER BY date DESC, component_type;
