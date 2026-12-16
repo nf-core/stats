@@ -48,3 +48,9 @@ At the `pipeline.run()` boundary you cannot catch `RateLimitError` directly: dlt
 exceptions raised inside a resource generator as `PipelineStepFailed` ->
 `ResourceExtractionError` -> `RateLimitError`. Use `find_rate_limit_error(exc)` to walk the
 cause chain instead (never string-match the message).
+
+`github` and `citations` authenticate to `api.github.com` with the same
+`GH_TOKEN_STATS_PAGE` token, so `.github/workflows/run_pipelines.yml` runs the pipeline
+matrix with `max-parallel: 1`. Running them concurrently trips a secondary rate limit even
+when the primary quota looks fine. Keep new GitHub-API-calling pipelines in that serialized
+matrix rather than splitting them into a parallel job.

@@ -1,7 +1,11 @@
 name: Run All Pipelines
 "on":
   schedule:
-    - cron: "0 0 * * *" # Run daily at midnight
+    # Daily, 17 minutes past midnight UTC. GitHub delays (and sometimes drops) scheduled
+    # runs at the top of the hour, and a run that never starts trips the healthchecks.io
+    # monitors as "DOWN" (#159, #162, #163). Runs already start around 00:15 because of
+    # that queueing, so this keeps the ping time the monitors expect.
+    - cron: "17 0 * * *"
   workflow_dispatch: # Allow manual triggers
   pull_request:
     paths:
@@ -58,6 +62,11 @@ jobs:
       USE_RUNITOR: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
+      # github and citations both call api.github.com with the same GH_TOKEN_STATS_PAGE
+      # token. Run concurrently, citations' burst of nextflow.config lookups collides with
+      # github's crawl and trips GitHub's secondary rate limit even when the primary quota
+      # has thousands of requests left (#153). Run one leg at a time; all four take ~10 min.
+      max-parallel: 1
       matrix:
         include:
           - pipeline: github
