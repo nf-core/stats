@@ -108,12 +108,23 @@ Database: nf_core_stats
 │   │   └── (views, clones, timestamps per pipeline)
 │   ├── Table: contributor_stats
 │   │   └── (commits, additions, deletions per author/week)
-│   └── Table: issue_stats
-│       └── (issues and PRs details)
+│   ├── Table: issue_stats
+│   │   └── (issues and PRs details)
+│   └── Table: workflow_runs
+│       └── (completed GitHub Actions runs)
 │
 ├── Schema: slack
 │   └── Table: workspace_stats
 │       └── (user counts, activity metrics)
+│
+├── Schema: citations
+│   ├── Table: pipeline_citations
+│   │   └── (Semantic Scholar counts for each pipeline's manifest DOI)
+│   ├── Table: publications
+│   │   └── (papers on nf-co.re/publications, with OpenAlex metadata)
+│   ├── Table: publication_pipelines
+│   ├── Table: publication_citations_by_year
+│   └── Table: publication_citation_snapshots
 │
 ├── Schema: newsletter
 │   └── Table: subscriber_stats
@@ -195,6 +206,24 @@ Database: nf_core_stats
 - `timestamp`: Week start timestamp
 - `number_of_commits`: Number of commits in that week
 
+### Workflow Runs (workflow_runs)
+
+One row per completed GitHub Actions workflow run in each non-archived repository. GitHub has
+no API for the organisation's Actions usage metrics, so this is built from the runs list. The
+first run backfills 30 days. Later runs re-read from two days before the last covered day, so
+runs that were still going are picked up; the merge on `id` keeps a run's latest attempt.
+
+- `id`: run id (primary key)
+- `repo`: repository name
+- `workflow_id`, `workflow_name`, `workflow_path`: the workflow
+- `event`: trigger (`push`, `pull_request`, `schedule`, ...)
+- `head_branch`: branch the run ran on
+- `conclusion`: `success`, `failure`, `cancelled`, `skipped`, ...
+- `run_number`, `run_attempt`: run counter and attempt of the stored row
+- `created_at`, `run_started_at`, `updated_at`: timestamps
+- `duration_seconds`: wall-clock time from `run_started_at` to `updated_at`. This is not billed
+  minutes, which sum the run's jobs (parallel matrix jobs count once each there).
+
 ### Pipeline Information (nfcore_pipelines)
 
 - `name`: Repository name
@@ -211,3 +240,29 @@ Database: nf_core_stats
 - `archived`: Whether repository is archived
 - `last_release_date`: Date of latest release (null if no releases)
 - `category`: "pipeline" for nf-core pipelines, "core" for other repositories
+
+### Publications (citations schema)
+
+`nf_core_stats citations --resources publications` reads the publication list on
+[nf-co.re/publications](https://nf-co.re/publications) (the `publications.mdx` file in
+nf-core/website) and looks each DOI up in [OpenAlex](https://openalex.org). It needs no token.
+
+OpenAlex merges a preprint into its published version, so a preprint DOI and its journal DOI
+can share one `openalex_id`. Count distinct `openalex_id` values, not DOIs, to avoid counting
+a paper twice.
+
+`publications` (one row per DOI listed on the page):
+
+- `doi`: lower-case DOI, as listed on the page
+- `title`: OpenAlex title, or the page's title when OpenAlex has no record
+- `section`: page heading the DOI is under (`The nf-core project`, `Nextflow`, `Nextflow ecosystem`, `Pipeline publications`)
+- `publication_date`, `publication_year`, `journal`, `type`: from OpenAlex
+- `cited_by_count`: OpenAlex citation count on `updated_at`
+- `openalex_id`: OpenAlex work id, null when OpenAlex has no record
+- `updated_at`: date of the run
+
+`publication_pipelines`: `doi`, `pipeline` (without the `nf-core/` prefix), one row per pipeline heading the DOI appears under.
+
+`publication_citations_by_year`: `doi`, `year`, `cited_by_count` (citations received in that year, from OpenAlex `counts_by_year`, which covers the last ten years).
+
+`publication_citation_snapshots`: `doi`, `date`, `cited_by_count`, one row per DOI per run, to chart growth between yearly totals.
