@@ -28,8 +28,18 @@ mise run setup        # npm ci + uv sync --locked
 mise run verify       # run this before every push
 ```
 
-`mise tasks` lists the rest: `lint`, `test`, `build`, `dev`, `lock`, `pipeline:smoke`,
-`pipeline:reset`, `verify:op`.
+`mise tasks` lists the rest: `lint`, `test`, `build`, `sources`, `dev`, `lock`,
+`pipeline:smoke`, `pipeline:reset`, `verify:op`.
+
+For a tighter loop while you work, run the one check that covers your change, then
+`mise run verify` before you push. Arguments after `--` go to the underlying command:
+
+| You changed                  | Fast check                                                   |
+| ---------------------------- | ------------------------------------------------------------ |
+| Python in `pipeline/`        | `mise run test -- -k <name>`, then `mise run lint`           |
+| A SQL file in `sources/`     | `mise run sources -- --queries nfcore_db.<file>` (live data) |
+| A page, component or query   | `mise run build`                                             |
+| Anything (formatting, types) | `mise run lint` (about 3 s once hooks are installed)         |
 
 `mise run verify` runs lint (all pre-commit hooks via prek), the pipeline tests and the
 dashboard build. It needs no secrets. When `EVIDENCE_SOURCE__nfcore_db__token` is set it
@@ -41,8 +51,16 @@ CI uses the same toolchain: every workflow installs it with `jdx/mise-action` fr
 `setup-node`, `setup-uv`, nvm or fnm. To change a tool version, edit `[tools]` and run
 `mise run lock`.
 
-Claude Code cloud sessions run `.claude/hooks/session-start.sh`, which installs mise, the
-toolchain and the dependencies, so `mise run verify` works from the first prompt.
+Claude Code runs `.claude/hooks/session-start.sh` at session start. In every session it
+loads mise's tools and `[env]` into each Bash command with `mise hook-env` (see
+[mise for agents](https://mise.jdx.dev/agents.html)), so plain `node`, `uv` and
+`nf_core_stats` commands get the pinned versions and `DESTINATION__DUCKDB__CREDENTIALS`.
+Locally it does this only once you have run `mise trust`. In cloud sessions it also installs
+mise, the locked toolchain and the dependencies, so `mise run verify` works from the first
+prompt. `.claude/settings.json` allows the no-secret checks (`lint`, `test`, `build`,
+`verify`) without a permission prompt. Other agents: run `mise install`, then wrap commands
+in `mise exec --` or put the same `hook-env` line in whatever the agent sources before each
+command.
 
 Gotchas that cost earlier agents time:
 
