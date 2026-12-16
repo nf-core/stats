@@ -6,11 +6,8 @@ queries:
   - community/growth_gh_contributors.sql
   - community/growth_newsletter_subscribers.sql
   - code/growth_gh_repos.sql
-  - code/growth_gh_released_repos.sql
   - code/growth_gh_commits.sql
   - code/growth_issues_and_prs.sql
-  - code/growth_gh_prs.sql
-  - code/growth_gh_issues.sql
 ---
 
 On this page you can see the beating heart of nf-core - the size of our community and the output of our work.
@@ -65,16 +62,16 @@ Whilst we always prefer quality over quantity, these numbers reflect the work ou
 
 <BigValue
     data={code_growth_gh_repos}
-    value=num_repos
+    value=num_pipelines
     title="Pipelines"
-    sparkline=month
+    sparkline=week
     minWidth=30%
 />
 <BigValue
-    data={code_growth_gh_released_repos}
-    value=num_repos
+    data={code_growth_gh_repos}
+    value=released
     title="Released Pipelines"
-    sparkline=month
+    sparkline=week
     minWidth=30%
 />
 <BigValue
@@ -86,18 +83,19 @@ Whilst we always prefer quality over quantity, these numbers reflect the work ou
     minWidth=30%
 />
 <BigValue
-    data={code_growth_gh_prs}
-    value=num_prs
+    data={code_growth_issues_and_prs}
+    value=open_prs
     title="Total Open Pull Requests"
-    sparkline=month
+    sparkline=week
     link="/code/pull_requests"
     minWidth=30%
 />
 <BigValue
-    data={code_growth_gh_issues}
-    value=num_issues
+    data={code_growth_issues_and_prs}
+    value=open_issues
     title="Total Open Issues"
-    sparkline=month
+    link="/code/issues"
+    sparkline=week
     fmt=num0
     minWidth=30%
 />

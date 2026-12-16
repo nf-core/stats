@@ -1,8 +1,8 @@
 with monthly as (
     select
         date_trunc('month', timestamp) as month,
-        max(value) as subscribers
-    from newsletter_subscribers
+        arg_max(value, timestamp) as subscribers
+    from nfcore_db.newsletter_subscribers
     where category = 'subscribed'
     group by 1
 ),

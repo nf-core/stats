@@ -2,7 +2,7 @@
 WITH contributor_totals AS (
   SELECT
     author,
-    avatar_url,
+    ARG_MAX(avatar_url, last_commit_week) AS avatar_url,
     SUM(CASE WHEN contribution_type = 'pipeline' THEN total_sum_commits ELSE 0 END) AS pipeline_commits,
     SUM(CASE WHEN contribution_type = 'core' THEN total_sum_commits ELSE 0 END) AS core_commits,
     SUM(CASE WHEN contribution_type = 'pipeline' THEN total_sum_additions ELSE 0 END) AS pipeline_additions,
@@ -17,7 +17,8 @@ WITH contributor_totals AS (
     MAX(last_commit_week) AS last_commit_week
 
   FROM nfcore_db.gh_contributors
-  GROUP BY author, avatar_url
+  GROUP BY author
+  HAVING SUM(total_sum_commits) > 0
 )
 SELECT
   '<div style="display: flex; align-items: center;"><img src="' || avatar_url || '" style="width: 40px; height: 40px; border-radius: 50%; margin-right: 8px;" alt="' || author || '" /><a href="https://github.com/' || author || '" target="_blank" style="text-decoration: none;">@' || author || '</a></div>' AS contributor,
