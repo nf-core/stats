@@ -30,12 +30,16 @@ description = "Run every pre-commit hook (ruff, prettier, mypy, whitespace) on a
 run = "prek run --all-files"
 
 [tasks.test]
-description = "Run the pipeline unit tests (no secrets, no network)"
+description = "Run the pipeline unit tests (no secrets, no network). Pass pytest args: mise run test -- -k slack"
 run = "uv run --project pipeline pytest pipeline/tests -q"
 
 [tasks.build]
 description = "Build the dashboard. Without a MotherDuck token the pages render with no data"
 run = "npm run build"
+
+[tasks.sources]
+description = "Run SQL sources strictly against live MotherDuck (needs the token). Narrow it: mise run sources -- --queries nfcore_db.core_repos"
+run = "npm run sources:strict --"
 
 [tasks.verify]
 description = "Everything an agent should run before pushing. Adds live data checks when tokens are set"

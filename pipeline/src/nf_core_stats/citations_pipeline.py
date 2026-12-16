@@ -1,6 +1,7 @@
 import itertools
 import re
 from datetime import datetime, timezone
+from typing import Literal
 
 import dlt
 import requests
@@ -8,6 +9,7 @@ from semanticscholar import SemanticScholar, SemanticScholarException
 
 from ._github import RateLimitError, get_file_contents, get_github_headers, github_request
 from ._logging import log_pipeline_stats, logger
+from .publications import publications_source
 
 
 def _get_pipeline_names(headers) -> list[str]:
@@ -130,26 +132,35 @@ def pipeline_citations(pipelines: list[str], github_headers: dict):
     )
 
 
-def main(*, destination="motherduck"):
+def main(
+    *,
+    destination="motherduck",
+    resources: list[Literal["pipeline_citations", "publications"]] | None = None,
+):
     """
     Run the citations data ingestion pipeline
 
     Args:
         destination: dlt backend. Use 'motherduck' for production. Can use 'duckdb' for local testing
+        resources: Sources to run. If None, run all. `pipeline_citations` reads each pipeline's
+            manifest DOI (needs a GitHub token) and asks Semantic Scholar. `publications` reads
+            nf-co.re/publications and asks OpenAlex (no token needed).
     """
     logger.info("Starting citation stats data pipeline...")
 
-    # Initialize the pipeline with MotherDuck destination
     pipeline = dlt.pipeline(
         pipeline_name="citation_stats",
         destination=destination,
         dataset_name="citations",
     )
 
-    # Run the pipeline
-    load_info = pipeline.run(semanticscholar_source())
+    # Publications first: it needs no token and should not wait on Semantic Scholar.
+    if resources is None or "publications" in resources:
+        load_info = pipeline.run(publications_source())
+        log_pipeline_stats(pipeline, load_info)
 
-    # Log final summary using DLT's built-in statistics (similar to GitHub pipeline)
-    log_pipeline_stats(pipeline, load_info)
+    if resources is None or "pipeline_citations" in resources:
+        load_info = pipeline.run(semanticscholar_source())
+        log_pipeline_stats(pipeline, load_info)
 
     logger.info("Citation stats data pipeline completed successfully!")

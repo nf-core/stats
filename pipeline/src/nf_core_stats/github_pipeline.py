@@ -16,6 +16,7 @@ from ._github import (
     get_paginated_data,
     github_request,
 )
+from .workflow_runs import workflow_runs
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -574,6 +575,7 @@ def main(
             "issue_stats",
             "contributor_stats",
             "modules_container_conversion",
+            "workflow_runs",
         ]
     ]
     | None = None,
@@ -633,6 +635,7 @@ def main(
             "contributor_stats",
             lambda: contributor_stats(organization, headers, repos),
         ),
+        ("workflow_runs", lambda: workflow_runs(organization, headers, repos)),
     ]
     resources_to_run = all_resources if resources is None else filter(lambda x: x[0] in resources, all_resources)
 

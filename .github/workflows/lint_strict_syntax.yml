@@ -19,7 +19,9 @@ name: Lint nf-core Pipelines (Strict Syntax)
       - "pipeline/scripts/check_strict_syntax_sources.py"
       - "sources/nfcore_db/strict_syntax_*.sql"
   schedule:
-    - cron: "0 1 * * *"
+    # Off the hour, like run_pipelines.yml: GitHub delays and drops top-of-hour schedules,
+    # and a run that never starts trips the healthchecks.io monitor.
+    - cron: "43 1 * * *"
   workflow_dispatch:
     inputs:
       pipelines:

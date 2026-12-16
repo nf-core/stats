@@ -1,11 +1,13 @@
 USE nf_core_stats_bot;
 
 SELECT
-    timestamp,
-    views,
-    views_uniques,
-    clones,
-    clones_uniques
-FROM github.traffic_stats
-INNER JOIN github.nfcore_pipelines
-ON github.traffic_stats.pipeline_name = github.nfcore_pipelines.name
+    t.pipeline_name,
+    p.category,
+    t.timestamp,
+    t.views,
+    t.views_uniques,
+    t.clones,
+    t.clones_uniques
+FROM github.traffic_stats t
+INNER JOIN github.nfcore_pipelines p
+ON t.pipeline_name = p.name
