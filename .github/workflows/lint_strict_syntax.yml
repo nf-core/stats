@@ -1,0 +1,162 @@
+name: Lint nf-core Pipelines (Strict Syntax)
+
+"on":
+  push:
+    # Only main: this job writes to the production MotherDuck database and pings healthchecks.io.
+    branches:
+      - main
+    paths:
+      - ".github/workflows/lint_strict_syntax.yml"
+      - "pipeline/src/nf_core_stats/strict_syntax/**"
+      - "pipeline/src/nf_core_stats/strict_syntax_pipeline.py"
+  # Pull requests run the smoke job only: a small lint into local DuckDB, then every
+  # strict_syntax_*.sql source against it. No MotherDuck, no healthchecks.io.
+  pull_request:
+    paths:
+      - ".github/workflows/lint_strict_syntax.yml"
+      - "pipeline/src/nf_core_stats/strict_syntax/**"
+      - "pipeline/src/nf_core_stats/strict_syntax_pipeline.py"
+      - "pipeline/scripts/check_strict_syntax_sources.py"
+      - "sources/nfcore_db/strict_syntax_*.sql"
+  schedule:
+    # Off the hour, like run_pipelines.yml: GitHub delays and drops top-of-hour schedules,
+    # and a run that never starts trips the healthchecks.io monitor.
+    - cron: "43 1 * * *"
+  workflow_dispatch:
+    inputs:
+      pipelines:
+        description: "Specific pipeline(s) to lint (comma-separated, leave empty for all)"
+        type: string
+        default: ""
+      modules:
+        description: "Specific module(s) to lint (comma-separated, leave empty for all)"
+        type: string
+        default: ""
+      subworkflows:
+        description: "Specific subworkflow(s) to lint (comma-separated, leave empty for all)"
+        type: string
+        default: ""
+      skip_pipelines:
+        description: "Skip linting pipelines"
+        type: boolean
+        default: false
+      skip_modules:
+        description: "Skip linting modules"
+        type: boolean
+        default: false
+      skip_subworkflows:
+        description: "Skip linting subworkflows"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  smoke:
+    name: Smoke test (local DuckDB)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The strict-syntax pipeline only uses git, but the CLI reads this token at import.
+      # The job's own token keeps PR runs off the shared GH_TOKEN_STATS_PAGE quota.
+      SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@b4ec1bc7c16a94435159de94a05253542fddf6ef
+        with:
+          version: latest-everything
+
+      # uv (and Python via pipeline/.python-version), plus DESTINATION__DUCKDB__CREDENTIALS
+      # pointing at pipeline/nf_core_stats_bot.duckdb, from mise.toml / mise.lock.
+      - name: Set up mise
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install_args: uv
+
+      - name: Backfill history from strict-syntax-health
+        run: |
+          git clone --depth 1 https://github.com/nf-core/strict-syntax-health "$RUNNER_TEMP/strict-syntax-health"
+          uv run nf_core_stats strict-syntax --destination duckdb \
+            --backfill-history "$RUNNER_TEMP/strict-syntax-health/lint_results"
+
+      - name: Lint one pipeline, two modules and one subworkflow
+        run: |
+          uv run nf_core_stats strict-syntax --destination duckdb \
+            --pipelines demo --modules fastqc,samtools_sort --subworkflows utils_nfcore_pipeline
+
+      - name: Run the dashboard's strict_syntax sources against the result
+        run: uv run python scripts/check_strict_syntax_sources.py nf_core_stats_bot.duckdb
+
+      - name: Upload DuckDB file
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: strict-syntax-duckdb
+          path: pipeline/nf_core_stats_bot.duckdb
+          retention-days: 7
+
+  lint:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ secrets.GH_TOKEN_STATS_PAGE }}
+      DESTINATION__MOTHERDUCK__CREDENTIALS__DATABASE: nf_core_stats_bot
+      DESTINATION__MOTHERDUCK__CREDENTIALS__PASSWORD: ${{ secrets.MOTHERDUCK_TOKEN }}
+    defaults:
+      run:
+        working-directory: pipeline
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@b4ec1bc7c16a94435159de94a05253542fddf6ef
+        with:
+          version: latest-everything
+
+      # uv (and Python via pipeline/.python-version) from mise.toml / mise.lock.
+      - name: Set up mise
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install_args: uv
+
+      - name: Install runitor
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise use --global "github:bdd/runitor@v1.3.0-build.4" && runitor -version
+
+      - name: Run strict-syntax pipeline
+        # Inputs go through env, not ${{ }} in the script, so they can't inject shell.
+        env:
+          IN_PIPELINES: ${{ inputs.pipelines }}
+          IN_MODULES: ${{ inputs.modules }}
+          IN_SUBWORKFLOWS: ${{ inputs.subworkflows }}
+          IN_SKIP_PIPELINES: ${{ inputs.skip_pipelines }}
+          IN_SKIP_MODULES: ${{ inputs.skip_modules }}
+          IN_SKIP_SUBWORKFLOWS: ${{ inputs.skip_subworkflows }}
+        run: |
+          CMD=(uv run nf_core_stats strict-syntax)
+          [[ -n "$IN_PIPELINES" ]] && CMD+=(--pipelines "$IN_PIPELINES")
+          [[ -n "$IN_MODULES" ]] && CMD+=(--modules "$IN_MODULES")
+          [[ -n "$IN_SUBWORKFLOWS" ]] && CMD+=(--subworkflows "$IN_SUBWORKFLOWS")
+          [[ "$IN_SKIP_PIPELINES" == "true" ]] && CMD+=(--skip-pipelines)
+          [[ "$IN_SKIP_MODULES" == "true" ]] && CMD+=(--skip-modules)
+          [[ "$IN_SKIP_SUBWORKFLOWS" == "true" ]] && CMD+=(--skip-subworkflows)
+          runitor -uuid 4080223c-8257-4e7d-ad2b-c34ef493f42f -- "${CMD[@]}"
