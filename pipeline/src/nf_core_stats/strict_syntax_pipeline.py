@@ -38,7 +38,7 @@ def _history_row(
     }
 
 
-@dlt.resource(write_disposition="replace", primary_key=["pipeline_name"])
+@dlt.resource(name="strict_syntax_pipelines", write_disposition="replace", primary_key=["pipeline_name"])
 def strict_syntax_pipelines_resource(
     rows: list[dict],
     *,
@@ -67,7 +67,7 @@ def strict_syntax_pipelines_resource(
         }
 
 
-@dlt.resource(write_disposition="replace", primary_key=["module_name"])
+@dlt.resource(name="strict_syntax_modules", write_disposition="replace", primary_key=["module_name"])
 def strict_syntax_modules_resource(
     rows: list[dict],
     *,
@@ -91,7 +91,7 @@ def strict_syntax_modules_resource(
         }
 
 
-@dlt.resource(write_disposition="replace", primary_key=["subworkflow_name"])
+@dlt.resource(name="strict_syntax_subworkflows", write_disposition="replace", primary_key=["subworkflow_name"])
 def strict_syntax_subworkflows_resource(
     rows: list[dict],
     *,
@@ -115,7 +115,7 @@ def strict_syntax_subworkflows_resource(
         }
 
 
-@dlt.resource(write_disposition="merge", primary_key=["date", "component_type"])
+@dlt.resource(name="strict_syntax_history", write_disposition="merge", primary_key=["date", "component_type"])
 def strict_syntax_history_resource(history_rows: list[dict]) -> Iterator[dict]:
     yield from history_rows
 
