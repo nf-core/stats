@@ -1,7 +1,6 @@
 from datetime import date
 from urllib.parse import parse_qs, urlparse
 
-import pytest
 import requests
 
 from nf_core_stats import workflow_runs as wr
@@ -86,18 +85,33 @@ def test_resource_uses_cursor_and_skips_archived(monkeypatch):
     repos = [{"name": "rnaseq"}, {"name": "old", "archived": True}, {"name": "broken"}, {"name": "sarek"}]
     rows = list(wr.workflow_runs.__wrapped__("nf-core", {}, repos, backfill_days=30))
 
-    assert [r["repo"] for r in rows] == ["rnaseq", "sarek"]
-    assert seen[0] == ("rnaseq", date(2026, 12, 8))
-    assert [repo for repo, _ in seen] == ["rnaseq", "broken", "sarek"]
+    # Uncovered repos first; rnaseq resumes two days before its cursor.
+    assert [repo for repo, _ in seen] == ["broken", "sarek", "rnaseq"]
+    assert [r["repo"] for r in rows] == ["sarek", "rnaseq"]
+    assert seen[2] == ("rnaseq", date(2026, 12, 8))
     covered = state["workflow_runs_covered_until"]
     assert "broken" not in covered and "sarek" in covered
 
 
-def test_rate_limit_stops_the_resource(monkeypatch):
-    def limited(*args):
-        raise RateLimitError("secondary rate limit")
+def test_rate_limit_ends_early_and_keeps_progress(monkeypatch):
+    calls = []
 
-    monkeypatch.setattr(wr, "repo_runs", limited)
-    monkeypatch.setattr(wr.dlt.current, "source_state", lambda: {})
-    with pytest.raises(RateLimitError):
-        list(wr.workflow_runs.__wrapped__("nf-core", {}, [{"name": "rnaseq"}]))
+    def fake_repo_runs(organization, repo, since, until, headers):
+        calls.append(repo)
+        if repo == "sarek":
+            raise RateLimitError("secondary rate limit")
+        return iter([_run(len(calls))])
+
+    monkeypatch.setattr(wr, "repo_runs", fake_repo_runs)
+    state: dict = {"workflow_runs_covered_until": {"rnaseq": "2026-12-10", "modules": "2026-12-01"}}
+    monkeypatch.setattr(wr.dlt.current, "source_state", lambda: state)
+
+    repos = [{"name": "rnaseq"}, {"name": "modules"}, {"name": "new"}, {"name": "sarek"}]
+    rows = list(wr.workflow_runs.__wrapped__("nf-core", {}, repos))
+
+    # Uncovered repos first, then the stalest cursor. Nothing is requested after the limit.
+    assert calls == ["new", "sarek"]
+    assert [r["repo"] for r in rows] == ["new"]
+    covered = state["workflow_runs_covered_until"]
+    assert "new" in covered and "sarek" not in covered
+    assert covered["rnaseq"] == "2026-12-10"

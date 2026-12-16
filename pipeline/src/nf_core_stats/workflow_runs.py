@@ -97,13 +97,20 @@ def workflow_runs(
     The cursor for each repository is the last day fully covered. A run re-reads the
     `LOOKBACK_DAYS` before it, to catch runs that were still going last time; the merge on
     `id` keeps one row per run, with its latest attempt.
+
+    On a rate limit it stops sending requests and ends early instead of raising. dlt drops
+    everything a resource extracted when it raises, cursors included, so raising would throw
+    away the repositories already read and the 30-day backfill would restart from zero every
+    day. Ending early loads them, and the next run starts with the least recently covered
+    repositories.
     """
     state = dlt.current.source_state().setdefault("workflow_runs_covered_until", {})
     today = datetime.now(timezone.utc).date()
-    active = [repo for repo in repos if not repo.get("archived")]
+    # Never-covered repositories first, then the stalest, so a cut-short run still progresses.
+    active = sorted((repo for repo in repos if not repo.get("archived")), key=lambda r: state.get(r["name"], ""))
     logger.info(f"Collecting workflow runs for {len(active)} repositories")
 
-    for repo in active:
+    for done, repo in enumerate(active):
         name = repo["name"]
         covered = state.get(name)
         since = (
@@ -114,8 +121,12 @@ def workflow_runs(
         try:
             # Collect before yielding, so a failed repo leaves no partial rows and keeps its cursor.
             rows = [run_row(name, run) for run in repo_runs(organization, name, since, today, headers)]
-        except RateLimitError:
-            raise
+        except RateLimitError as e:
+            logger.error(
+                f"Rate limited after {done} of {len(active)} repositories: {e}. "
+                "Loading what was read; the rest resume next run."
+            )
+            return
         except requests.RequestException as e:
             logger.warning(f"Failed to list workflow runs for {name}: {e}")
             continue

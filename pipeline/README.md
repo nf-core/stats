@@ -211,7 +211,9 @@ Database: nf_core_stats
 One row per completed GitHub Actions workflow run in each non-archived repository. GitHub has
 no API for the organisation's Actions usage metrics, so this is built from the runs list. The
 first run backfills 30 days. Later runs re-read from two days before the last covered day, so
-runs that were still going are picked up; the merge on `id` keeps a run's latest attempt.
+runs that were still going are picked up; the merge on `id` keeps a run's latest attempt. On a
+rate limit it stops early and loads what it read; the least recently covered repositories go
+first next time.
 
 - `id`: run id (primary key)
 - `repo`: repository name
