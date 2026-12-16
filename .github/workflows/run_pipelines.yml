@@ -133,7 +133,7 @@ jobs:
             # feedback takes minutes instead of ~an hour, and writes to local duckdb.
             # Full-scale volume is therefore never exercised before merge.
             EXTRA_ARGS=()
-            if [ "$PIPELINE" = "github" ]; then EXTRA_ARGS=(--max-repos 25); fi
+            if [ "$PIPELINE" = "github" ]; then EXTRA_ARGS=(--max-repos 25 --sample-issues); fi
             uv run nf_core_stats "$PIPELINE" --destination duckdb "${EXTRA_ARGS[@]}"
           fi
 
