@@ -26,5 +26,8 @@
   },
   "devDependencies": {
     "wrangler": "4.173.1"
+  },
+  "overrides": {
+    "@duckdb/node-api": "1.5.6-r.2"
   }
 }

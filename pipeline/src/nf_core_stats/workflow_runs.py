@@ -90,7 +90,11 @@ def repo_runs(organization: str, repo: str, since: date, until: date, headers: d
 
 @dlt.resource(name="workflow_runs", write_disposition="merge", primary_key="id")
 def workflow_runs(
-    organization: str, headers: dict, repos: list[dict], backfill_days: int = BACKFILL_DAYS
+    organization: str,
+    headers: dict,
+    repos: list[dict],
+    backfill_days: int = BACKFILL_DAYS,
+    rate_limited: list[RateLimitError] | None = None,
 ) -> Iterator[dict]:
     """One row per completed Actions workflow run, incremental per repository.
 
@@ -102,7 +106,8 @@ def workflow_runs(
     everything a resource extracted when it raises, cursors included, so raising would throw
     away the repositories already read and the 30-day backfill would restart from zero every
     day. Ending early loads them, and the next run starts with the least recently covered
-    repositories.
+    repositories. Pass a `rate_limited` list to learn about the stop: the error is appended
+    to it, so the caller can fail the run after the load.
     """
     state = dlt.current.source_state().setdefault("workflow_runs_covered_until", {})
     today = datetime.now(timezone.utc).date()
@@ -126,6 +131,8 @@ def workflow_runs(
                 f"Rate limited after {done} of {len(active)} repositories: {e}. "
                 "Loading what was read; the rest resume next run."
             )
+            if rate_limited is not None:
+                rate_limited.append(e)
             return
         except requests.RequestException as e:
             logger.warning(f"Failed to list workflow runs for {name}: {e}")

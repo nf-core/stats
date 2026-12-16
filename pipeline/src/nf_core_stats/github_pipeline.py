@@ -618,6 +618,10 @@ def main(
         repos = repos[:max_repos]
         logger.info(f"Smoke mode: limited to {len(repos)} repositories")
 
+    # workflow_runs ends early on a rate limit instead of raising (see its docstring) and
+    # reports the stop here, so the run can still exit non-zero after its data loads.
+    workflow_runs_rate_limited: list[RateLimitError] = []
+
     # Define resources to run (ordered by API call intensity - least to most)
     all_resources = [
         ("org_members", lambda: org_members(organization, headers)),
@@ -635,12 +639,18 @@ def main(
             "contributor_stats",
             lambda: contributor_stats(organization, headers, repos),
         ),
-        ("workflow_runs", lambda: workflow_runs(organization, headers, repos)),
+        (
+            "workflow_runs",
+            lambda: workflow_runs(organization, headers, repos, rate_limited=workflow_runs_rate_limited),
+        ),
     ]
     resources_to_run = all_resources if resources is None else filter(lambda x: x[0] in resources, all_resources)
 
     total_rows_processed = 0
     failed_resources = []
+    # Set when a rate limit stops the run. The run must then exit non-zero: the data is
+    # partial, and a green exit would ping healthchecks.io as a healthy, complete run.
+    rate_limit_stop: tuple[str, RateLimitError] | None = None
 
     for resource_name, resource_func in resources_to_run:
         try:
@@ -665,6 +675,7 @@ def main(
             rate_limit_error = find_rate_limit_error(e)
             if rate_limit_error is not None:
                 logger.error(f"❌ Rate limit hit during {resource_name}: {rate_limit_error}. Stopping pipeline.")
+                rate_limit_stop = (resource_name, rate_limit_error)
                 break
             logger.error(f"❌ Failed to process {resource_name}: {e}")
             logger.info("Continuing with next resource...")
@@ -673,6 +684,17 @@ def main(
 
     logger.info("=== PIPELINE COMPLETION SUMMARY ===")
     logger.info(f"Total rows processed across all resources: {total_rows_processed}")
+
+    if rate_limit_stop is None and workflow_runs_rate_limited:
+        rate_limit_stop = ("workflow_runs", workflow_runs_rate_limited[0])
+
+    if rate_limit_stop is not None:
+        stopped_at, stop_error = rate_limit_stop
+        failed = f" Failed before that: {', '.join(failed_resources)}." if failed_resources else ""
+        raise RuntimeError(
+            f"GitHub data pipeline stopped early on a rate limit during {stopped_at}, so the data is "
+            f"partial.{failed} Data already loaded is kept (merge writes), and the next run resumes."
+        ) from stop_error
 
     if failed_resources:
         raise RuntimeError(f"GitHub data pipeline completed with failed resources: {', '.join(failed_resources)}")

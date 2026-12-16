@@ -115,3 +115,17 @@ def test_rate_limit_ends_early_and_keeps_progress(monkeypatch):
     covered = state["workflow_runs_covered_until"]
     assert "new" in covered and "sarek" not in covered
     assert covered["rnaseq"] == "2026-12-10"
+
+
+def test_rate_limit_is_reported_to_caller(monkeypatch):
+    def fake_repo_runs(organization, repo, since, until, headers):
+        raise RateLimitError("secondary rate limit")
+
+    monkeypatch.setattr(wr, "repo_runs", fake_repo_runs)
+    monkeypatch.setattr(wr.dlt.current, "source_state", lambda: {})
+
+    rate_limited: list[RateLimitError] = []
+    rows = list(wr.workflow_runs.__wrapped__("nf-core", {}, [{"name": "sarek"}], rate_limited=rate_limited))
+
+    assert rows == []
+    assert len(rate_limited) == 1
