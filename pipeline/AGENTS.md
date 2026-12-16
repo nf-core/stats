@@ -41,7 +41,10 @@ limit" body marker) or a post-retry `429`, `raise_for_github_errors` raises `Rat
 Per-repo/per-item handlers **must** re-raise it (`except RateLimitError: raise` above the
 existing `except requests.RequestException`) instead of swallowing it into a `continue`, so
 `main()` stops the run. Otherwise a limited run fires thousands of doomed requests and still
-goes green. Every resource is `write_disposition="merge"` with a `primary_key`, so an aborted
+goes green. The exception is `workflow_runs`, which keeps a cursor per repository and
+backfills 30 days: it stops sending requests and ends early, so the repositories it already
+read (and their cursors) load. Raising would make dlt drop them and restart the backfill
+every day. Every resource is `write_disposition="merge"` with a `primary_key`, so an aborted
 run resumes cleanly on the next schedule.
 
 At the `pipeline.run()` boundary you cannot catch `RateLimitError` directly: dlt wraps
