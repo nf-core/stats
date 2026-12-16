@@ -13,10 +13,8 @@ The nf-core stats page follows a multi-stage data pipeline architecture:
 ### 2. **Storage Layer (MotherDuck)**
 
 - All collected data is stored in MotherDuck (a cloud-native DuckDB service)
-- Database structure:
-  - `github` schema: traffic_stats, contributor_stats, issue_stats, org_members
-  - `slack` schema: workspace_stats
-  - `twitter` schema: account_stats
+- Database `nf_core_stats_bot`, one schema per source: `github`, `slack`, `newsletter`,
+  `citations`, and the legacy `twitter`. Tables and columns: [database-schemas.md](database-schemas.md)
 - Could alternatively use local DuckDB or even CSV files
 
 ### 3. **Analytics Layer (Evidence)**
