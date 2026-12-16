@@ -33,7 +33,41 @@ defaultSort={[{ id: 'total_views', desc: true }]}>
 
 </DataTable>
 
+## Top 10 Pipelines
+
+The ten pipeline repositories with the most views, leaving out core repositories such as tools and the website. Click a pipeline to see its own traffic over time, or see clones for every pipeline on the [Pipeline Downloads](/code/pipeline_downloads) page.
+
+```sql top_pipelines
+select
+    row_number() over (order by total_views desc) as rank,
+    repository,
+    '/code/pipelines/' || repository as detail_link,
+    repository_link,
+    total_views,
+    total_views_unique,
+    total_clones,
+    total_clones_unique,
+    stargazers_count
+from nfcore_db.repo_traffic_leaderboard
+where category = 'pipeline'
+order by total_views desc
+limit 10
+```
+
+<DataTable data={top_pipelines} link=detail_link rows=10>
+    <Column id="rank" title="#" align="right"/>
+    <Column id="repository" title="Pipeline" align="left"/>
+    <Column id="total_views" title="Total Views" align="right"/>
+    <Column id="total_views_unique" title="Unique Views" align="right"/>
+    <Column id="total_clones" title="Total Clones" align="right"/>
+    <Column id="total_clones_unique" title="Unique Clones" align="right"/>
+    <Column id="stargazers_count" title="Stars" align="right"/>
+    <Column id="repository_link" title="GitHub" align="left" contentType=link linkLabel="GitHub ↗" openInNewTab=true/>
+</DataTable>
+
 ## Repository Traffic: All nf-core repositories
+
+No traffic data was collected from 24 January 2024 to 9 June 2025. The charts fill that gap with an **estimate**: a straight line between the average daily traffic in the four weeks before and after it. The estimated weeks are plotted as their own series and shaded grey, and the daily heatmaps leave them out.
 
 <DateRange
     name=range_filtering_a_query
@@ -46,7 +80,7 @@ defaultSort={[{ id: 'total_views', desc: true }]}>
 SELECT
     DATE_TRUNC('week', timestamp) as timestamp,
     SUM(sum_total_views) AS value,
-    'total_views' AS category
+    case when bool_or(is_estimate) then 'total_views (estimated)' else 'total_views' end AS category
 from ${code_clone_view_counts}
 where timestamp between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'
 GROUP BY DATE_TRUNC('week', timestamp)
@@ -56,7 +90,7 @@ UNION ALL
 SELECT
     DATE_TRUNC('week', timestamp) as timestamp,
     SUM(sum_total_views_unique) AS value,
-    'total_views_unique' AS category
+    case when bool_or(is_estimate) then 'total_views_unique (estimated)' else 'total_views_unique' end AS category
 from ${code_clone_view_counts}
 where timestamp between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'
 GROUP BY DATE_TRUNC('week', timestamp)
@@ -66,7 +100,7 @@ GROUP BY DATE_TRUNC('week', timestamp)
 SELECT
     DATE_TRUNC('week', timestamp) as timestamp,
     SUM(sum_total_clones) AS value,
-    'total_clones' AS category
+    case when bool_or(is_estimate) then 'total_clones (estimated)' else 'total_clones' end AS category
 from ${code_clone_view_counts}
 where timestamp between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'
 GROUP BY DATE_TRUNC('week', timestamp)
@@ -76,7 +110,7 @@ UNION ALL
 SELECT
     DATE_TRUNC('week', timestamp) as timestamp,
     SUM(sum_total_clones_unique) AS value,
-    'total_clones_unique' AS category
+    case when bool_or(is_estimate) then 'total_clones_unique (estimated)' else 'total_clones_unique' end AS category
 from ${code_clone_view_counts}
 where timestamp between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'
 GROUP BY DATE_TRUNC('week', timestamp)
@@ -84,7 +118,8 @@ GROUP BY DATE_TRUNC('week', timestamp)
 
 ```traffic_by_day_filtered
 select * from ${code_clone_view_counts}
-where timestamp between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'
+where not is_estimate
+and timestamp between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'
 ```
 
 <Tabs>
@@ -97,7 +132,7 @@ y=value
 series=category
 title="Views: All nf-core repositories"
 subtitle="nf-core repository web views per week from {inputs.range_filtering_a_query.start} to {inputs.range_filtering_a_query.end}">
-<ReferenceArea xMin='2024-01-24' xMax='2025-06-09' label="Data outage" color="gray"/>
+<ReferenceArea xMin='2024-01-24' xMax='2025-06-09' label="Estimated (data outage)" color="gray"/>
 </LineChart>
 
 <CalendarHeatmap
@@ -112,15 +147,15 @@ subtitle="nf-core repository web views per week from {inputs.range_filtering_a_q
     </Tab>
     <Tab label="Clones">
 
-<AreaChart
+<LineChart
 data={clones_filtered}
 x=timestamp
 y=value
 series=category
 title="Clones: All nf-core repositories"
 subtitle="nf-core repository clones per week from {inputs.range_filtering_a_query.start} to {inputs.range_filtering_a_query.end}">
-<ReferenceArea xMin='2024-01-24' xMax='2025-06-09' label="Data outage" color="gray"/>
-</AreaChart>
+<ReferenceArea xMin='2024-01-24' xMax='2025-06-09' label="Estimated (data outage)" color="gray"/>
+</LineChart>
 
 <CalendarHeatmap
     data={traffic_by_day_filtered}
