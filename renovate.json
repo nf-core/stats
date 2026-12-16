@@ -15,10 +15,15 @@
       "groupName": "all dev dependencies",
       "automerge": true,
       "automergeType": "branch"
+    },
+    {
+      "description": "Hold Python minor and major bumps for approval on the Dependency Dashboard. On Python 3.15, duckdb and pyarrow have no prebuilt wheels yet, so `mise run setup` compiles them from source and takes many minutes locally and in CI. Approve the update once both publish cp315 wheels.",
+      "matchFileNames": ["pipeline/.python-version"],
+      "matchDepNames": ["python"],
+      "matchUpdateTypes": ["major", "minor"],
+      "dependencyDashboardApproval": true
     }
   ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
+  "dependencyDashboard": true,
   "prCreation": "not-pending"
 }
