@@ -87,7 +87,9 @@ def test_source_rows():
         "10.1101/610741": main,
         "10.7717/peerj.10947": _work("10.7717/peerj.10947", "W2", 208, [(2026, 50)]),
     }
-    pipeline = dlt.pipeline(pipeline_name="test_publications", destination="duckdb", dataset_name="citations", dev_mode=True)
+    pipeline = dlt.pipeline(
+        pipeline_name="test_publications", destination="duckdb", dataset_name="citations", dev_mode=True
+    )
     pipeline.run(publications_source(mdx_text=MDX, works=works), destination=dlt.destinations.duckdb(":pipeline:"))
 
     with pipeline.sql_client() as client:
@@ -100,7 +102,12 @@ def test_source_rows():
     missing = [row for row in pubs if row[1] is None]
     # Not in OpenAlex: kept, with the title from the page and no citation count.
     assert missing == [
-        ("10.1093/bioinformatics/btae019/7517109", None, None, "An analysis pipeline for Nanostring nCounter expression data.")
+        (
+            "10.1093/bioinformatics/btae019/7517109",
+            None,
+            None,
+            "An analysis pipeline for Nanostring nCounter expression data.",
+        )
     ]
     assert by_year == 5
     assert links == [
