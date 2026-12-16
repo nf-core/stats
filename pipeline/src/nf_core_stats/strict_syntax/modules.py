@@ -211,7 +211,15 @@ def prepare_modules_repo(
         return False, get_remote_commit_hash("https://github.com/nf-core/modules.git", "refs/heads/master")
 
     stored_commit = snapshot.get("_repo_commit")
-    if not no_cache and stored_commit == remote_commit and (snapshot.get("modules") or snapshot.get("subworkflows")):
+    # The snapshot lives in dlt state, but discovery reads the local checkout. A fresh CI runner has
+    # none, so reusing the snapshot there would discover nothing and replace the tables with zero rows.
+    has_checkout = (modules_dir / ".git").exists()
+    if (
+        not no_cache
+        and has_checkout
+        and stored_commit == remote_commit
+        and (snapshot.get("modules") or snapshot.get("subworkflows"))
+    ):
         logger.info("nf-core/modules unchanged at %s", remote_commit[:8])
         return True, remote_commit
 

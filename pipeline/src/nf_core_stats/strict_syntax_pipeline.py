@@ -67,7 +67,13 @@ def strict_syntax_pipelines_resource(
         }
 
 
-@dlt.resource(name="strict_syntax_modules", write_disposition="replace", primary_key=["module_name"])
+@dlt.resource(
+    name="strict_syntax_modules",
+    write_disposition="replace",
+    primary_key=["module_name"],
+    # dlt skips a column whose values are all null; the dashboard SQL selects it regardless.
+    columns={"commit_sha": {"data_type": "text", "nullable": True}},
+)
 def strict_syntax_modules_resource(
     rows: list[dict],
     *,
@@ -91,7 +97,13 @@ def strict_syntax_modules_resource(
         }
 
 
-@dlt.resource(name="strict_syntax_subworkflows", write_disposition="replace", primary_key=["subworkflow_name"])
+@dlt.resource(
+    name="strict_syntax_subworkflows",
+    write_disposition="replace",
+    primary_key=["subworkflow_name"],
+    # dlt skips a column whose values are all null; the dashboard SQL selects it regardless.
+    columns={"commit_sha": {"data_type": "text", "nullable": True}},
+)
 def strict_syntax_subworkflows_resource(
     rows: list[dict],
     *,
@@ -115,9 +127,34 @@ def strict_syntax_subworkflows_resource(
         }
 
 
-@dlt.resource(name="strict_syntax_history", write_disposition="merge", primary_key=["date", "component_type"])
+_OPTIONAL_HISTORY_COLUMNS = (
+    "total_errors",
+    "total_warnings",
+    "prints_help_pass",
+    "prints_help_fail",
+    "workflow_output_pass",
+    "workflow_output_warn",
+    "workflow_output_error",
+)
+
+
+@dlt.resource(
+    name="strict_syntax_history",
+    write_disposition="merge",
+    primary_key=["date", "component_type"],
+    # Backfilled rows from strict-syntax-health often lack these. Declare them so the table has
+    # them even when every loaded value is null; the dashboard SQL selects them.
+    columns={name: {"data_type": "bigint", "nullable": True} for name in _OPTIONAL_HISTORY_COLUMNS},
+)
 def strict_syntax_history_resource(history_rows: list[dict]) -> Iterator[dict]:
     yield from history_rows
+
+
+def _partial(resource, filtered: bool):
+    """A filtered run holds only some rows, so merge them instead of replacing the table."""
+    if filtered:
+        resource.apply_hints(write_disposition="merge")
+    return resource
 
 
 @dlt.source(name="strict_syntax")
@@ -157,7 +194,10 @@ def strict_syntax_source(
         state["pipelines_snapshot"] = pipeline_snapshot
 
         resources.append(
-            strict_syntax_pipelines_resource(pipeline_rows, nextflow_version=nf_version, nextflow_sha=nf_sha)
+            _partial(
+                strict_syntax_pipelines_resource(pipeline_rows, nextflow_version=nf_version, nextflow_sha=nf_sha),
+                bool(pipelines_filter),
+            )
         )
         if not pipelines_filter:
             entry = create_history_entry(pipeline_rows, include_prints_help=True)
@@ -206,17 +246,23 @@ def strict_syntax_source(
                     nextflow_version=nf_version,
                     no_cache=no_cache or bool(modules_filter),
                 )
-                modules_snapshot["modules"] = module_data
-                if repo_commit:
+                # A filtered run lints only some modules: keep the cached results of the rest.
+                modules_snapshot["modules"] = (
+                    {**modules_snapshot.get("modules", {}), **module_data} if modules_filter else module_data
+                )
+                if repo_commit and not (modules_filter or subworkflows_filter):
                     modules_snapshot["_repo_commit"] = repo_commit
                 state["modules_snapshot"] = modules_snapshot
 
             resources.append(
-                strict_syntax_modules_resource(
-                    module_rows,
-                    nextflow_version=nf_version,
-                    nextflow_sha=nf_sha,
-                    repo_commit=modules_snapshot.get("_repo_commit"),
+                _partial(
+                    strict_syntax_modules_resource(
+                        module_rows,
+                        nextflow_version=nf_version,
+                        nextflow_sha=nf_sha,
+                        repo_commit=repo_commit or modules_snapshot.get("_repo_commit"),
+                    ),
+                    bool(modules_filter),
                 )
             )
             if not modules_filter:
@@ -259,17 +305,24 @@ def strict_syntax_source(
                     nextflow_version=nf_version,
                     no_cache=no_cache or bool(subworkflows_filter),
                 )
-                modules_snapshot["subworkflows"] = subworkflow_data
-                if repo_commit:
+                modules_snapshot["subworkflows"] = (
+                    {**modules_snapshot.get("subworkflows", {}), **subworkflow_data}
+                    if subworkflows_filter
+                    else subworkflow_data
+                )
+                if repo_commit and not (modules_filter or subworkflows_filter):
                     modules_snapshot["_repo_commit"] = repo_commit
                 state["modules_snapshot"] = modules_snapshot
 
             resources.append(
-                strict_syntax_subworkflows_resource(
-                    subworkflow_rows,
-                    nextflow_version=nf_version,
-                    nextflow_sha=nf_sha,
-                    repo_commit=modules_snapshot.get("_repo_commit"),
+                _partial(
+                    strict_syntax_subworkflows_resource(
+                        subworkflow_rows,
+                        nextflow_version=nf_version,
+                        nextflow_sha=nf_sha,
+                        repo_commit=repo_commit or modules_snapshot.get("_repo_commit"),
+                    ),
+                    bool(subworkflows_filter),
                 )
             )
             if not subworkflows_filter:
