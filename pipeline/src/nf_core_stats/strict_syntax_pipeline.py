@@ -7,6 +7,7 @@ from typing import Annotated
 import dlt
 
 from ._logging import log_pipeline_stats, logger
+from .strict_syntax.backfill import load_history_backfill
 from .strict_syntax.fetch import fetch_pipelines
 from .strict_syntax.history import create_history_entry
 from .strict_syntax.lint import workflow_output_state
@@ -38,7 +39,19 @@ def _history_row(
     }
 
 
-@dlt.resource(name="strict_syntax_pipelines", write_disposition="replace", primary_key=["pipeline_name"])
+@dlt.resource(
+    name="strict_syntax_pipelines",
+    write_disposition="replace",
+    primary_key=["pipeline_name"],
+    # Declared so they exist even when every value is null (e.g. a run where all rows are cached).
+    columns={
+        "workflow_output_count": {"data_type": "bigint", "nullable": True},
+        "publishdir_count": {"data_type": "bigint", "nullable": True},
+        "workflow_output_report": {"data_type": "text", "nullable": True},
+        "help_output": {"data_type": "text", "nullable": True},
+        "lint_output": {"data_type": "text", "nullable": True},
+    },
+)
 def strict_syntax_pipelines_resource(
     rows: list[dict],
     *,
@@ -58,6 +71,9 @@ def strict_syntax_pipelines_resource(
             "workflow_output": row.get("workflow_output"),
             "publishdir": row.get("publishdir"),
             "workflow_output_state": workflow_output_state(row),
+            "workflow_output_count": row.get("workflow_output_count"),
+            "publishdir_count": row.get("publishdir_count"),
+            "workflow_output_report": row.get("workflow_output_report"),
             "commit_sha": row.get("commit_sha"),
             "nextflow_sha": nextflow_sha,
             "nextflow_version": nextflow_version,
@@ -366,8 +382,6 @@ def main(
     logger.info("Starting strict-syntax linting pipeline...")
 
     if backfill_history:
-        from .strict_syntax.backfill import load_history_backfill
-
         history_rows = load_history_backfill(backfill_history)
         pipeline = dlt.pipeline(
             pipeline_name="strict_syntax_pipeline",
