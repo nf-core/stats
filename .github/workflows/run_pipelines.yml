@@ -120,7 +120,8 @@ jobs:
             # Production (push/schedule): full crawl of every org repo into motherduck.
             # Deliberately NOT capped — a capped run would leave the dataset incomplete.
             # Rate limits are handled in code: the helpers raise RateLimitError and
-            # main() stops the run, which resumes on the next schedule (merge writes).
+            # main() stops the run and exits non-zero, so healthchecks.io reports the
+            # partial run; the next schedule resumes it (merge writes).
             runitor -uuid "$UUID" -- \
                 uv run nf_core_stats "$PIPELINE"
           else

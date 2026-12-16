@@ -638,6 +638,9 @@ def main(
 
     total_rows_processed = 0
     failed_resources = []
+    # Set when a rate limit stops the run. The run must then exit non-zero: the data is
+    # partial, and a green exit would ping healthchecks.io as a healthy, complete run.
+    rate_limit_stop: tuple[str, RateLimitError] | None = None
 
     for resource_name, resource_func in resources_to_run:
         try:
@@ -662,6 +665,7 @@ def main(
             rate_limit_error = find_rate_limit_error(e)
             if rate_limit_error is not None:
                 logger.error(f"❌ Rate limit hit during {resource_name}: {rate_limit_error}. Stopping pipeline.")
+                rate_limit_stop = (resource_name, rate_limit_error)
                 break
             logger.error(f"❌ Failed to process {resource_name}: {e}")
             logger.info("Continuing with next resource...")
@@ -670,6 +674,15 @@ def main(
 
     logger.info("=== PIPELINE COMPLETION SUMMARY ===")
     logger.info(f"Total rows processed across all resources: {total_rows_processed}")
+
+    if rate_limit_stop is not None:
+        stopped_at, stop_error = rate_limit_stop
+        failed = f" Failed before that: {', '.join(failed_resources)}." if failed_resources else ""
+        raise RuntimeError(
+            f"GitHub data pipeline stopped early on a rate limit during {stopped_at}; it and any later "
+            f"resources were not loaded.{failed} Data already loaded is kept (merge writes), "
+            "and the next run resumes."
+        ) from stop_error
 
     if failed_resources:
         raise RuntimeError(f"GitHub data pipeline completed with failed resources: {', '.join(failed_resources)}")

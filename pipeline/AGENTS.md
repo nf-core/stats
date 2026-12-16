@@ -41,8 +41,9 @@ limit" body marker) or a post-retry `429`, `raise_for_github_errors` raises `Rat
 Per-repo/per-item handlers **must** re-raise it (`except RateLimitError: raise` above the
 existing `except requests.RequestException`) instead of swallowing it into a `continue`, so
 `main()` stops the run. Otherwise a limited run fires thousands of doomed requests and still
-goes green. Every resource is `write_disposition="merge"` with a `primary_key`, so an aborted
-run resumes cleanly on the next schedule.
+goes green. After a rate-limit stop, `main()` exits non-zero so healthchecks.io reports the
+partial run instead of a healthy one. Every resource is `write_disposition="merge"` with a
+`primary_key`, so the next schedule resumes cleanly.
 
 At the `pipeline.run()` boundary you cannot catch `RateLimitError` directly: dlt wraps
 exceptions raised inside a resource generator as `PipelineStepFailed` ->
