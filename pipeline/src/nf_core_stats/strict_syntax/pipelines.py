@@ -109,6 +109,8 @@ def lint_pipelines(
         if (
             not no_cache
             and cached
+            and cached.get("nextflow_version") == nextflow_version
+            and not cached.get("parse_error")
             and remote_commit
             and remote_commit == cached.get("commit_sha")
             and not _needs_reprocess(cached)
@@ -189,7 +191,7 @@ def lint_pipelines(
             }
             linted += 1
 
-        updated_snapshot[name] = {key: value for key, value in row.items() if key != "name"}
+        updated_snapshot[name] = {**row, "nextflow_version": nextflow_version}
         results.append(row)
 
     logger.info("Pipelines: skipped %d unchanged, linted %d", skipped, linted)

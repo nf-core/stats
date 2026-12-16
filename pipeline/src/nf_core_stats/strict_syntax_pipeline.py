@@ -1,7 +1,8 @@
 """DLT pipeline for Nextflow strict syntax linting across nf-core."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
+from functools import cache, partial
 from typing import Annotated
 
 import dlt
@@ -9,16 +10,12 @@ import dlt
 from ._logging import log_pipeline_stats, logger
 from .strict_syntax.backfill import load_history_backfill
 from .strict_syntax.fetch import fetch_pipelines
+from .strict_syntax.git_utils import clone_modules_repo, get_remote_commit_hash
 from .strict_syntax.history import create_history_entry
 from .strict_syntax.lint import workflow_output_state
-from .strict_syntax.modules import (
-    discover_modules,
-    discover_subworkflows,
-    lint_modules,
-    lint_subworkflows,
-    prepare_modules_repo,
-)
+from .strict_syntax.modules import lint_components
 from .strict_syntax.nextflow import get_nextflow_sha, get_nextflow_version
+from .strict_syntax.paths import MODULES_DIR, MODULES_REPO_URL
 from .strict_syntax.pipelines import lint_pipelines
 
 
@@ -53,13 +50,13 @@ def _history_row(
     },
 )
 def strict_syntax_pipelines_resource(
-    rows: list[dict],
+    collect: Callable[[], list[dict]],
     *,
     nextflow_version: str,
     nextflow_sha: str,
 ) -> Iterator[dict]:
     now = datetime.now(timezone.utc).isoformat()
-    for row in rows:
+    for row in collect():
         yield {
             "pipeline_name": row["name"],
             "full_name": row["full_name"],
@@ -91,21 +88,20 @@ def strict_syntax_pipelines_resource(
     columns={"commit_sha": {"data_type": "text", "nullable": True}},
 )
 def strict_syntax_modules_resource(
-    rows: list[dict],
+    collect: Callable[[], list[dict]],
     *,
     nextflow_version: str,
     nextflow_sha: str,
-    repo_commit: str | None,
 ) -> Iterator[dict]:
     now = datetime.now(timezone.utc).isoformat()
-    for row in rows:
+    for row in collect():
         yield {
             "module_name": row["name"],
             "html_url": row["html_url"],
             "parse_error": row.get("parse_error", False),
             "errors": row.get("errors") if not row.get("parse_error") else None,
             "warnings": row.get("warnings") if not row.get("parse_error") else None,
-            "commit_sha": repo_commit,
+            "commit_sha": row["commit_sha"],
             "nextflow_sha": nextflow_sha,
             "nextflow_version": nextflow_version,
             "lint_output": row.get("lint_output"),
@@ -121,21 +117,20 @@ def strict_syntax_modules_resource(
     columns={"commit_sha": {"data_type": "text", "nullable": True}},
 )
 def strict_syntax_subworkflows_resource(
-    rows: list[dict],
+    collect: Callable[[], list[dict]],
     *,
     nextflow_version: str,
     nextflow_sha: str,
-    repo_commit: str | None,
 ) -> Iterator[dict]:
     now = datetime.now(timezone.utc).isoformat()
-    for row in rows:
+    for row in collect():
         yield {
             "subworkflow_name": row["name"],
             "html_url": row["html_url"],
             "parse_error": row.get("parse_error", False),
             "errors": row.get("errors") if not row.get("parse_error") else None,
             "warnings": row.get("warnings") if not row.get("parse_error") else None,
-            "commit_sha": repo_commit,
+            "commit_sha": row["commit_sha"],
             "nextflow_sha": nextflow_sha,
             "nextflow_version": nextflow_version,
             "lint_output": row.get("lint_output"),
@@ -162,7 +157,7 @@ _OPTIONAL_HISTORY_COLUMNS = (
     # them even when every loaded value is null; the dashboard SQL selects them.
     columns={name: {"data_type": "bigint", "nullable": True} for name in _OPTIONAL_HISTORY_COLUMNS},
 )
-def strict_syntax_history_resource(history_rows: list[dict]) -> Iterator[dict]:
+def strict_syntax_history_resource(history_rows: Iterable[dict]) -> Iterator[dict]:
     yield from history_rows
 
 
@@ -185,177 +180,86 @@ def strict_syntax_source(
     no_cache: bool = False,
 ):
     """Collect strict syntax lint results for nf-core pipelines, modules, and subworkflows."""
-    state = dlt.current.source_state()
     nf_version = get_nextflow_version()
     nf_sha = get_nextflow_sha()
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     logger.info("Nextflow version: %s (sha: %s)", nf_version, nf_sha[:8])
 
+    @cache
+    def modules_head():
+        return get_remote_commit_hash(MODULES_REPO_URL, "refs/heads/master")
+
+    @cache
+    def checkout_modules():
+        return clone_modules_repo(MODULES_DIR)
+
+    # dlt restores state after source construction. Read and update it during extraction,
+    # sharing each result between the detail and history resources in either order.
+    @cache
+    def collect(kind: str) -> list[dict]:
+        state = dlt.current.source_state()
+        refresh = no_cache or nf_version == "unknown"
+        if kind == "pipelines":
+            pipelines = fetch_pipelines()
+            if pipelines_filter:
+                pipelines = [row for row in pipelines if row["name"] in pipelines_filter]
+            rows, snapshot = lint_pipelines(
+                pipelines,
+                snapshot=state.get("pipelines_snapshot", {}),
+                nextflow_version=nf_version,
+                no_cache=refresh,
+            )
+            state["pipelines_snapshot"] = snapshot
+            return rows
+
+        names = modules_filter if kind == "modules" else subworkflows_filter
+        snapshots = state.setdefault("component_snapshots", {})
+        previous = snapshots.get(kind, {})
+        if (
+            not refresh
+            and not names
+            and previous.get("rows")
+            and previous.get("version") == nf_version
+            and previous.get("commit")
+            and previous["commit"] == modules_head()
+        ):
+            return previous["rows"]
+
+        commit = checkout_modules()
+        rows = lint_components(kind, names, nextflow_version=nf_version)
+        for row in rows:
+            row["commit_sha"] = commit
+        if not names and rows and not any(row["parse_error"] for row in rows):
+            snapshots[kind] = {"commit": commit, "version": nf_version, "rows": rows}
+        else:
+            snapshots.pop(kind, None)
+        return rows
+
     resources = []
-    history_rows: list[dict] = []
+    history_kinds = []
+    for kind, resource, skip, names in (
+        ("pipelines", strict_syntax_pipelines_resource, skip_pipelines, pipelines_filter),
+        ("modules", strict_syntax_modules_resource, skip_modules, modules_filter),
+        ("subworkflows", strict_syntax_subworkflows_resource, skip_subworkflows, subworkflows_filter),
+    ):
+        if not skip:
+            detail = resource(partial(collect, kind), nextflow_version=nf_version, nextflow_sha=nf_sha)
+            resources.append(_partial(detail, bool(names)))
+            if not names:
+                history_kinds.append(kind)
 
-    if not skip_pipelines:
-        pipelines = fetch_pipelines()
-        if pipelines_filter:
-            pipelines = [row for row in pipelines if row["name"] in pipelines_filter]
-            logger.info("Filtered to %d pipelines", len(pipelines))
-
-        pipeline_snapshot = state.setdefault("pipelines_snapshot", {})
-        pipeline_rows, pipeline_snapshot = lint_pipelines(
-            pipelines,
-            snapshot=pipeline_snapshot,
-            nextflow_version=nf_version,
-            no_cache=no_cache,
-        )
-        state["pipelines_snapshot"] = pipeline_snapshot
-
-        resources.append(
-            _partial(
-                strict_syntax_pipelines_resource(pipeline_rows, nextflow_version=nf_version, nextflow_sha=nf_sha),
-                bool(pipelines_filter),
-            )
-        )
-        if not pipelines_filter:
-            entry = create_history_entry(pipeline_rows, include_prints_help=True)
-            history_rows.append(
-                _history_row(
-                    component_type="pipelines",
-                    date=date,
-                    nextflow_version=nf_version,
-                    nextflow_sha=nf_sha,
-                    entry=entry,
-                )
+    def history_rows():
+        for kind in history_kinds:
+            yield _history_row(
+                component_type=kind,
+                date=date,
+                nextflow_version=nf_version,
+                nextflow_sha=nf_sha,
+                entry=create_history_entry(collect(kind), include_prints_help=kind == "pipelines"),
             )
 
-    if not skip_modules or not skip_subworkflows:
-        modules_snapshot = state.setdefault("modules_snapshot", {})
-        repo_unchanged, repo_commit = prepare_modules_repo(
-            snapshot=modules_snapshot,
-            no_cache=no_cache,
-            check_modules=not skip_modules,
-            check_subworkflows=not skip_subworkflows,
-        )
-
-        if not skip_modules:
-            if repo_unchanged and not modules_filter:
-                discovered = discover_modules()
-                module_rows = [
-                    {
-                        "name": item["name"],
-                        "html_url": item["html_url"],
-                        "errors": modules_snapshot.get("modules", {}).get(item["name"], {}).get("errors", 0),
-                        "warnings": modules_snapshot.get("modules", {}).get(item["name"], {}).get("warnings", 0),
-                        "parse_error": modules_snapshot.get("modules", {})
-                        .get(item["name"], {})
-                        .get("parse_error", False),
-                        "lint_output": modules_snapshot.get("modules", {}).get(item["name"], {}).get("lint_output"),
-                    }
-                    for item in discovered
-                ]
-            else:
-                modules = discover_modules()
-                if modules_filter:
-                    modules = [row for row in modules if row["name"] in modules_filter]
-                module_rows, module_data = lint_modules(
-                    modules,
-                    snapshot=modules_snapshot.get("modules", {}),
-                    nextflow_version=nf_version,
-                    no_cache=no_cache or bool(modules_filter),
-                )
-                # A filtered run lints only some modules: keep the cached results of the rest.
-                modules_snapshot["modules"] = (
-                    {**modules_snapshot.get("modules", {}), **module_data} if modules_filter else module_data
-                )
-                if repo_commit and not (modules_filter or subworkflows_filter):
-                    modules_snapshot["_repo_commit"] = repo_commit
-                state["modules_snapshot"] = modules_snapshot
-
-            resources.append(
-                _partial(
-                    strict_syntax_modules_resource(
-                        module_rows,
-                        nextflow_version=nf_version,
-                        nextflow_sha=nf_sha,
-                        repo_commit=repo_commit or modules_snapshot.get("_repo_commit"),
-                    ),
-                    bool(modules_filter),
-                )
-            )
-            if not modules_filter:
-                entry = create_history_entry(module_rows)
-                history_rows.append(
-                    _history_row(
-                        component_type="modules",
-                        date=date,
-                        nextflow_version=nf_version,
-                        nextflow_sha=nf_sha,
-                        entry=entry,
-                    )
-                )
-
-        if not skip_subworkflows:
-            if repo_unchanged and not subworkflows_filter:
-                discovered = discover_subworkflows()
-                subworkflow_rows = [
-                    {
-                        "name": item["name"],
-                        "html_url": item["html_url"],
-                        "errors": modules_snapshot.get("subworkflows", {}).get(item["name"], {}).get("errors", 0),
-                        "warnings": modules_snapshot.get("subworkflows", {}).get(item["name"], {}).get("warnings", 0),
-                        "parse_error": modules_snapshot.get("subworkflows", {})
-                        .get(item["name"], {})
-                        .get("parse_error", False),
-                        "lint_output": modules_snapshot.get("subworkflows", {})
-                        .get(item["name"], {})
-                        .get("lint_output"),
-                    }
-                    for item in discovered
-                ]
-            else:
-                subworkflows = discover_subworkflows()
-                if subworkflows_filter:
-                    subworkflows = [row for row in subworkflows if row["name"] in subworkflows_filter]
-                subworkflow_rows, subworkflow_data = lint_subworkflows(
-                    subworkflows,
-                    snapshot=modules_snapshot.get("subworkflows", {}),
-                    nextflow_version=nf_version,
-                    no_cache=no_cache or bool(subworkflows_filter),
-                )
-                modules_snapshot["subworkflows"] = (
-                    {**modules_snapshot.get("subworkflows", {}), **subworkflow_data}
-                    if subworkflows_filter
-                    else subworkflow_data
-                )
-                if repo_commit and not (modules_filter or subworkflows_filter):
-                    modules_snapshot["_repo_commit"] = repo_commit
-                state["modules_snapshot"] = modules_snapshot
-
-            resources.append(
-                _partial(
-                    strict_syntax_subworkflows_resource(
-                        subworkflow_rows,
-                        nextflow_version=nf_version,
-                        nextflow_sha=nf_sha,
-                        repo_commit=repo_commit or modules_snapshot.get("_repo_commit"),
-                    ),
-                    bool(subworkflows_filter),
-                )
-            )
-            if not subworkflows_filter:
-                entry = create_history_entry(subworkflow_rows)
-                history_rows.append(
-                    _history_row(
-                        component_type="subworkflows",
-                        date=date,
-                        nextflow_version=nf_version,
-                        nextflow_sha=nf_sha,
-                        entry=entry,
-                    )
-                )
-
-    if history_rows:
-        resources.append(strict_syntax_history_resource(history_rows))
-
+    if history_kinds:
+        resources.append(strict_syntax_history_resource(history_rows()))
     return resources
 
 

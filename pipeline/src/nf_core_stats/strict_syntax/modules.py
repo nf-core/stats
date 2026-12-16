@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from .._logging import logger
-from .git_utils import clone_modules_repo, get_remote_commit_hash
 from .lint import generate_markdown_from_issues, group_lint_results_by_component, lint_component, lint_directory_bulk
 from .paths import MODULES_DIR
 
@@ -140,6 +139,17 @@ def _lint_components_bulk(
     return results
 
 
+def lint_components(
+    kind: str, names: list[str] | None, *, nextflow_version: str, modules_dir: Path = MODULES_DIR
+) -> list[dict]:
+    items = discover_modules(modules_dir) if kind == "modules" else discover_subworkflows(modules_dir)
+    if names:
+        items = [item for item in items if item["name"] in names]
+    lint = lint_modules if kind == "modules" else lint_subworkflows
+    rows, _ = lint(items, snapshot={}, nextflow_version=nextflow_version, modules_dir=modules_dir)
+    return rows
+
+
 def lint_modules(
     modules: list[dict],
     *,
@@ -194,34 +204,3 @@ def lint_subworkflows(
 
     updated = {row["name"]: {key: value for key, value in row.items() if key != "name"} for row in results}
     return results, updated
-
-
-def prepare_modules_repo(
-    *,
-    snapshot: dict[str, dict],
-    no_cache: bool,
-    check_modules: bool,
-    check_subworkflows: bool,
-    modules_dir: Path = MODULES_DIR,
-) -> tuple[bool, str | None]:
-    """Return (unchanged, remote_commit). Clone/update repo when changed."""
-    remote_commit = get_remote_commit_hash("https://github.com/nf-core/modules.git", "refs/heads/master")
-    if remote_commit is None:
-        clone_modules_repo(modules_dir)
-        return False, get_remote_commit_hash("https://github.com/nf-core/modules.git", "refs/heads/master")
-
-    stored_commit = snapshot.get("_repo_commit")
-    # The snapshot lives in dlt state, but discovery reads the local checkout. A fresh CI runner has
-    # none, so reusing the snapshot there would discover nothing and replace the tables with zero rows.
-    has_checkout = (modules_dir / ".git").exists()
-    if (
-        not no_cache
-        and has_checkout
-        and stored_commit == remote_commit
-        and (snapshot.get("modules") or snapshot.get("subworkflows"))
-    ):
-        logger.info("nf-core/modules unchanged at %s", remote_commit[:8])
-        return True, remote_commit
-
-    clone_modules_repo(modules_dir)
-    return False, remote_commit
