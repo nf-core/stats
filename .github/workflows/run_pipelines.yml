@@ -23,7 +23,11 @@ permissions:
   contents: read
 
 env:
-  SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ secrets.GH_TOKEN_STATS_PAGE }}
+  # PR smoke runs use the workflow's own GITHUB_TOKEN, which has a separate quota, so a
+  # busy day of PRs can't use up the production token's hourly quota and make the nightly
+  # run (and the healthchecks.io monitors) fail. GITHUB_TOKEN can't read traffic stats, so
+  # that resource is skipped on PRs.
+  SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ github.event_name == 'pull_request' && github.token || secrets.GH_TOKEN_STATS_PAGE }}
   SOURCES__SLACK_PIPELINE__SLACK__API_TOKEN: ${{ secrets.SLACK_USER_TOKEN }}
   # Do not include motherduck tokens in case of a PR event, to avoid accidentically pushing to the prod database
   DESTINATION__MOTHERDUCK__CREDENTIALS__DATABASE: ${{ github.event_name != 'pull_request' && 'nf_core_stats_bot' || '' }}
