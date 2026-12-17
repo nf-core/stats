@@ -25,28 +25,21 @@ select * from community_github_members order by 1 desc
 
 ## GitHub Contributors
 
-Anybody can fork nf-core repositories and open a pull-request. Here we count how many different people have contributed at least one commit to an nf-core repository, or created or commented on an issue or pull-request.
+Anybody can fork nf-core repositories and open a pull-request. Here we count GitHub accounts with at least one recorded commit to an nf-core repository.
 
 ```contributors_over_time
-with all_timestamps as (
-  select distinct timestamp
-  from community_github_contributors
-  order by timestamp
-),
-cumulative_contributors as (
-  select
-    t.timestamp,
-    count(distinct c.username) as number_of_contributors
-  from all_timestamps t
-  left join community_github_contributors c
-    on c.timestamp <= t.timestamp
-  group by t.timestamp
+with first_commits as (
+  select username, min(timestamp) as first_week
+  from nfcore_db.community_github_contributors
+  where week_commits > 0 and username is not null and timestamp is not null
+  group by username
 )
 select
-  timestamp,
-  number_of_contributors
-from cumulative_contributors
-order by timestamp
+  first_week as timestamp,
+  sum(count(*)) over (order by first_week) as number_of_contributors
+from first_commits
+group by first_week
+order by first_week
 ```
 
 <AreaChart

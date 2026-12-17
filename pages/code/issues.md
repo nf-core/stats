@@ -67,16 +67,17 @@ yAxisTitle="Issues"
 
 </Tabs>
 
-## Issue Response Times
+## Time to Close Issues
 
-A sign of an active community is a quick response time to issues. Here we see a frequency histogram of how long it takes to respond to and close issues.
+This chart measures time from opening to closing an issue, not time to the first reply.
 
-The histogram below shows the distribution of response times split between pipeline repositories and core infrastructure repositories. Pipeline repos are those listed in the nf-core pipelines registry, while core repos include tools, website, and other infrastructure. This comparison helps identify if there are different response patterns between the scientific pipelines and the supporting infrastructure.
+The histogram below shows the distribution of close times split between pipeline repositories and core infrastructure repositories. Pipeline repos are those listed in the nf-core pipelines registry, while core repos include tools, website, and other infrastructure. This comparison helps identify if there are different response patterns between the scientific pipelines and the supporting infrastructure.
 
 ```sql issues_response_time
 select *
 from nfcore_db.response_times
 where type = 'issue'
+order by min_seconds
 ```
 
 <BarChart
@@ -85,7 +86,7 @@ x=label
 y={["pipeline_time_to_close", "core_time_to_close"]}
 sort=false
 type=grouped
-title="GitHub Issue Response Time by Repository Type"
+title="GitHub Issue Time to Close by Repository Type"
 subtitle="Distribution of close times for pipeline repos vs core infrastructure repos"
 yAxisTitle="Percentage of Issues"
 yFmt=pct
