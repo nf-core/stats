@@ -3,7 +3,6 @@
 	import '@evidence-dev/tailwind/fonts.css';
 	import '../app.css';
   import { EvidenceDefaultLayout, LastRefreshed } from "@evidence-dev/core-components";
-  import { onMount } from 'svelte';
   import { page } from '$app/stores';
 
   export let data;
@@ -16,16 +15,6 @@
       path: path
     }, 'https://nf-co.re');
   }
-
-  onMount(() => {
-    // Send initial URL to the parent window of the iframe
-    if (window.parent !== window) {
-      window.parent.postMessage({
-        type: 'urlChange',
-        path: window.location.pathname
-      }, 'https://nf-co.re');
-    }
-  });
 </script>
 
 <EvidenceDefaultLayout

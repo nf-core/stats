@@ -21,88 +21,33 @@ WITH time_bins AS (
     ('1 month', 1209600, 2678400),
     ('6 months', 2678400, 15811200),
     ('1 year', 15811200, 31536000),
-    ('Over 1 year', 31536000, 999999999999)
+    ('Over 1 year', 31536000, NULL)
   AS t(label, min_seconds, max_seconds)
 ),
 
-pr_pipeline_totals AS (
-  SELECT COUNT(*) as total
-  FROM github.issue_stats i
-  JOIN github.nfcore_pipelines p ON i.pipeline_name = p.name
-  WHERE i.issue_type = 'pr' AND i.closed_wait_seconds IS NOT NULL
-),
-
-pr_core_totals AS (
-  SELECT COUNT(*) as total
-  FROM github.issue_stats i
+-- Keep all bins, even when a repository category has no closed items.
+bin_counts AS (
+  SELECT
+    b.label,
+    t.type,
+    b.min_seconds,
+    COUNT(*) FILTER (WHERE p.category = 'pipeline') AS pipelines,
+    COUNT(*) FILTER (WHERE p.category = 'core') AS core
+  FROM time_bins b
+  CROSS JOIN (VALUES ('issue'), ('pr')) AS t(type)
+  LEFT JOIN github.issue_stats i
+    ON i.issue_type = t.type
+    AND (i.closed_wait_seconds > b.min_seconds OR (b.min_seconds = 0 AND i.closed_wait_seconds = 0))
+    AND (b.max_seconds IS NULL OR i.closed_wait_seconds <= b.max_seconds)
   LEFT JOIN github.nfcore_pipelines p ON i.pipeline_name = p.name
-  WHERE i.issue_type = 'pr' AND i.closed_wait_seconds IS NOT NULL AND p.name IS NULL
-),
-
-issue_pipeline_totals AS (
-  SELECT COUNT(*) as total
-  FROM github.issue_stats i
-  JOIN github.nfcore_pipelines p ON i.pipeline_name = p.name
-  WHERE i.issue_type = 'issue' AND i.closed_wait_seconds IS NOT NULL
-),
-
-issue_core_totals AS (
-  SELECT COUNT(*) as total
-  FROM github.issue_stats i
-  LEFT JOIN github.nfcore_pipelines p ON i.pipeline_name = p.name
-  WHERE i.issue_type = 'issue' AND i.closed_wait_seconds IS NOT NULL AND p.name IS NULL
+  GROUP BY b.label, t.type, b.min_seconds
 )
 
 SELECT
-  b.label,
-  'pr' as type,
-  b.min_seconds,
-  -- PR Pipeline repos
-  ROUND(
-    CAST(COUNT(CASE WHEN p.name IS NOT NULL AND i1.issue_type = 'pr' AND i1.closed_wait_seconds IS NOT NULL THEN 1 END) AS FLOAT) /
-    (SELECT total FROM pr_pipeline_totals),
-    6
-  ) as pipeline_time_to_close,
-  -- PR Core repos
-  ROUND(
-    CAST(COUNT(CASE WHEN p.name IS NULL AND i1.issue_type = 'pr' AND i1.closed_wait_seconds IS NOT NULL THEN 1 END) AS FLOAT) /
-    (SELECT total FROM pr_core_totals),
-    6
-  ) as core_time_to_close
-FROM time_bins b
-LEFT JOIN github.issue_stats i1 ON (
-  i1.issue_type = 'pr'
-  AND i1.closed_wait_seconds > b.min_seconds
-  AND i1.closed_wait_seconds <= b.max_seconds
-)
-LEFT JOIN github.nfcore_pipelines p ON i1.pipeline_name = p.name
-GROUP BY b.label, b.min_seconds
-
-UNION ALL
-
-SELECT
-  b.label,
-  'issue' as type,
-  b.min_seconds,
-  -- Issue Pipeline repos
-  ROUND(
-    CAST(COUNT(CASE WHEN p.name IS NOT NULL AND i1.issue_type = 'issue' AND i1.closed_wait_seconds IS NOT NULL THEN 1 END) AS FLOAT) /
-    (SELECT total FROM issue_pipeline_totals),
-    6
-  ) as pipeline_time_to_close,
-  -- Issue Core repos
-  ROUND(
-    CAST(COUNT(CASE WHEN p.name IS NULL AND i1.issue_type = 'issue' AND i1.closed_wait_seconds IS NOT NULL THEN 1 END) AS FLOAT) /
-    (SELECT total FROM issue_core_totals),
-    6
-  ) as core_time_to_close
-FROM time_bins b
-LEFT JOIN github.issue_stats i1 ON (
-  i1.issue_type = 'issue'
-  AND i1.closed_wait_seconds > b.min_seconds
-  AND i1.closed_wait_seconds <= b.max_seconds
-)
-LEFT JOIN github.nfcore_pipelines p ON i1.pipeline_name = p.name
-GROUP BY b.label, b.min_seconds
-
-ORDER BY type, min_seconds
+  label,
+  type,
+  min_seconds,
+  ROUND(pipelines / NULLIF(SUM(pipelines) OVER (PARTITION BY type), 0), 6) AS pipeline_time_to_close,
+  ROUND(core / NULLIF(SUM(core) OVER (PARTITION BY type), 0), 6) AS core_time_to_close
+FROM bin_counts
+ORDER BY type, min_seconds;
