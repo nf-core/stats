@@ -5,8 +5,10 @@ block with an `<Altmetric doi="..." />` tag and a `doi: [...]` line, under a `#`
 (`The nf-core project`, `Nextflow`, `Pipeline publications`, ...) and, for pipeline papers,
 a `### [nf-core/<name>](...)` heading.
 
-OpenAlex (https://openalex.org) needs no API key. A filter takes up to 100 DOIs, so a run
-costs one request per 50 DOIs.
+OpenAlex (https://openalex.org) works without an API key, but keyless use gets a small daily
+budget shared by every caller, and runs then fail with 429. Set
+`SOURCES__OPENALEX__API_KEY` (a free key) to get a budget of our own. A filter takes up to
+100 DOIs, so a run costs one request per 50 DOIs.
 """
 
 import re
@@ -72,15 +74,22 @@ def _openalex_doi(work: dict) -> str | None:
     return doi.removeprefix("https://doi.org/").lower() if doi else None
 
 
+def _openalex_auth() -> dict[str, str]:
+    """`api_key` query parameter when an OpenAlex key is configured, else nothing."""
+    api_key = dlt.secrets.get("sources.openalex.api_key")
+    return {"api_key": api_key} if api_key else {}
+
+
 def fetch_openalex_works(dois: list[str]) -> dict[str, dict]:
     """Look DOIs up in OpenAlex in batches. Returns works keyed by lower-case DOI."""
     works: dict[str, dict] = {}
     select = "id,doi,title,publication_date,publication_year,type,cited_by_count,counts_by_year,primary_location"
+    auth = _openalex_auth()
     for start in range(0, len(dois), OPENALEX_BATCH_SIZE):
         batch = dois[start : start + OPENALEX_BATCH_SIZE]
         response = http_client.get(
             OPENALEX_WORKS_URL,
-            params={"filter": "doi:" + "|".join(batch), "per-page": OPENALEX_BATCH_SIZE, "select": select},
+            params={"filter": "doi:" + "|".join(batch), "per-page": OPENALEX_BATCH_SIZE, "select": select, **auth},
         )
         response.raise_for_status()
         for work in response.json()["results"]:
@@ -93,7 +102,7 @@ def fetch_openalex_works(dois: list[str]) -> dict[str, dict]:
     for doi in dois:
         if doi in works:
             continue
-        response = http_client.get(f"{OPENALEX_WORKS_URL}/doi:{doi}", params={"select": select})
+        response = http_client.get(f"{OPENALEX_WORKS_URL}/doi:{doi}", params={"select": select, **auth})
         if response.status_code == 404:
             continue
         response.raise_for_status()

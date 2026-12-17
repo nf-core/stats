@@ -23,6 +23,8 @@
       "allowedVersions": "<3.15"
     }
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "prCreation": "not-pending"
 }
