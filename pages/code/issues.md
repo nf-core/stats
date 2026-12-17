@@ -7,46 +7,60 @@ sidebar_position: 3
 
 GitHub issues can be created to log feature requests, bug reports or questions.
 
-```sql issues_over_time
-select timestamp, -closed_merged as "Closed", open as "Open"
-from nfcore_db.issues_and_prs_over_time
+```sql issue_backlog
+select week, opened_total, closed_total, open_backlog, opened_this_week, closed_this_week
+from nfcore_db.issue_backlog
 where type = 'issue'
+order by week
 ```
 
-```sql issues_cumulative
-select
-    timestamp,
-    round(sum(closed_merged) over (order by timestamp)) as "Closed",
-    round(sum(open) over (order by timestamp)) as "Open",
-    round(sum(closed_merged + open) over (order by timestamp)) as "Total"
-from nfcore_db.issues_and_prs_over_time
-where type = 'issue'
+```sql issues_latest
+select * from ${issue_backlog} order by week desc limit 1
 ```
+
+<BigValue data={issues_latest} value=open_backlog title="Open issues now" fmt=num0/>
+<BigValue data={issues_latest} value=opened_total title="Issues opened, all time" fmt=num0/>
+<BigValue data={issues_latest} value=closed_total title="Issues closed, all time" fmt=num0/>
+
+## Open issues over time
+
+How many issues were open across all nf-core repositories at the end of each week. A rising line means issues are opened faster than they are closed.
+
+<AreaChart
+data={issue_backlog}
+x=week
+y=open_backlog
+title="Open issue backlog"
+yAxisTitle="Open issues"
+/>
+
+## Issues opened and closed
 
 <Tabs>
 
-<Tab label="Per week">
+<Tab label="Running total">
+
+The total number of issues ever opened and ever closed. The gap between the two lines is the backlog above.
 
 <LineChart
-data={issues_over_time}
-x=timestamp
-y={["Closed", "Open"]}
-title="GitHub Issues over time"
-yAxisTitle="Number of Issues"
+data={issue_backlog}
+x=week
+y={["opened_total", "closed_total"]}
+title="Issues opened and closed, running total"
+yAxisTitle="Issues"
 />
 
 </Tab>
 
-<Tab label="Cumulative">
+<Tab label="Per week">
 
-<LineChart
-data={issues_cumulative}
-x=timestamp
-y={[ "Total"]}
-seriesColors={{"Total": "warning"}}
-yLog=true
-title="Cumulative GitHub Issues over time"
-yAxisTitle="Number of Issues"
+<BarChart
+data={issue_backlog}
+x=week
+y={["opened_this_week", "closed_this_week"]}
+type=grouped
+title="Issues opened and closed per week"
+yAxisTitle="Issues"
 />
 
 </Tab>

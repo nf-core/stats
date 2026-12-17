@@ -1,7 +1,11 @@
 name: Run All Pipelines
 "on":
   schedule:
-    - cron: "0 0 * * *" # Run daily at midnight
+    # Daily, 17 minutes past midnight UTC. GitHub delays (and sometimes drops) scheduled
+    # runs at the top of the hour, and a run that never starts trips the healthchecks.io
+    # monitors as "DOWN" (#159, #162, #163). Runs already start around 00:15 because of
+    # that queueing, so this keeps the ping time the monitors expect.
+    - cron: "17 0 * * *"
   workflow_dispatch: # Allow manual triggers
   pull_request:
     paths:
@@ -19,13 +23,19 @@ permissions:
   contents: read
 
 env:
-  SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ secrets.GH_TOKEN_STATS_PAGE }}
+  # PR smoke runs use the workflow's own GITHUB_TOKEN, which has a separate quota, so a
+  # busy day of PRs can't use up the production token's hourly quota and make the nightly
+  # run (and the healthchecks.io monitors) fail. GITHUB_TOKEN can't read traffic stats, so
+  # that resource is skipped on PRs.
+  SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ github.event_name == 'pull_request' && github.token || secrets.GH_TOKEN_STATS_PAGE }}
   SOURCES__SLACK_PIPELINE__SLACK__API_TOKEN: ${{ secrets.SLACK_USER_TOKEN }}
+  # Optional: without it, OpenAlex gives the keyless daily budget that all callers share.
+  SOURCES__OPENALEX__API_KEY: ${{ secrets.OPENALEX_API_KEY }}
   # Do not include motherduck tokens in case of a PR event, to avoid accidentically pushing to the prod database
   DESTINATION__MOTHERDUCK__CREDENTIALS__DATABASE: ${{ github.event_name != 'pull_request' && 'nf_core_stats_bot' || '' }}
   DESTINATION__MOTHERDUCK__CREDENTIALS__PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MOTHERDUCK_TOKEN || '' }}
-  # For pull requests, use local DuckDB instead of MotherDuck
-  DESTINATION__DUCKDB__CREDENTIALS: ${{ github.event_name == 'pull_request' && './nf_core_stats.duckdb' || '' }}
+  # PR runs use `--destination duckdb`; mise.toml points DESTINATION__DUCKDB__CREDENTIALS
+  # at pipeline/nf_core_stats_bot.duckdb.
   PYTHONUNBUFFERED: "1"
 
 jobs:
@@ -36,7 +46,7 @@ jobs:
       should_skip: ${{ steps.skip_check.outputs.should_skip }}
     steps:
       - id: skip_check
-        uses: fkirc/skip-duplicate-actions@f75f66ce1886f00957d99748a42c724f4330bdcf # v5
+        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578 # v5
         with:
           # `always` skips a run whenever ANY other run is in flight, which made a
           # lone PR run get skipped when it raced a push run — the pipeline job never
@@ -58,6 +68,11 @@ jobs:
       USE_RUNITOR: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
+      # github and citations both call api.github.com with the same GH_TOKEN_STATS_PAGE
+      # token. Run concurrently, citations' burst of nextflow.config lookups collides with
+      # github's crawl and trips GitHub's secondary rate limit even when the primary quota
+      # has thousands of requests left (#153). Run one leg at a time; all four take ~10 min.
+      max-parallel: 1
       matrix:
         include:
           - pipeline: github
@@ -76,39 +91,26 @@ jobs:
         working-directory: pipeline
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      # uv (and Python via pipeline/.python-version) from mise.toml / mise.lock.
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          python-version: "3.10"
-          # The newsletter leg's run step is skipped on PRs, so uv never installs
-          # anything and no cache dir is created — enabling the cache would then
-          # make setup-uv's post step fail on the missing dir. Disable it there.
-          enable-cache: ${{ !(matrix.pipeline == 'newsletter' && github.event_name == 'pull_request') }}
-          cache-dependency-glob: |
-            **/pyproject.toml
-            **/uv.lock
+          install_args: uv
 
       - name: Install runitor
         if: env.USE_RUNITOR == 'true'
         env:
-          RUNITOR_VERSION: "v1.3.0-build.4"
-        run: |
-          # Download binary and SHA256 file
-          curl -fsSL -o runitor \
-            "https://github.com/bdd/runitor/releases/download/${RUNITOR_VERSION}/runitor-${RUNITOR_VERSION}-linux-amd64"
-          # Make executable and test
-          chmod +x runitor
-          ./runitor -version
-          sudo mv runitor /usr/local/bin/
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise use --global "github:bdd/runitor@v1.3.0-build.4" && runitor -version
 
       # The newsletter pipeline reads the contact list via the AWS SES API.
       - name: Configure AWS credentials
         if: matrix.pipeline == 'newsletter' && github.event_name != 'pull_request'
-        uses: aws-actions/configure-aws-credentials@e7f100cf4c008499ea8adda475de1042d6975c7b # v6.2.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: eu-west-1
@@ -124,22 +126,24 @@ jobs:
             # Production (push/schedule): full crawl of every org repo into motherduck.
             # Deliberately NOT capped — a capped run would leave the dataset incomplete.
             # Rate limits are handled in code: the helpers raise RateLimitError and
-            # main() stops the run, which resumes on the next schedule (merge writes).
+            # main() stops the run and exits non-zero, so healthchecks.io reports the
+            # partial run; the next schedule resumes it (merge writes).
             runitor -uuid "$UUID" -- \
                 uv run nf_core_stats "$PIPELINE"
           else
             # PR runs only: smoke mode. Caps the github pipeline at 25 repos so PR
             # feedback takes minutes instead of ~an hour, and writes to local duckdb.
             # Full-scale volume is therefore never exercised before merge.
-            EXTRA_ARGS=""
-            if [ "$PIPELINE" = "github" ]; then EXTRA_ARGS="--max-repos 25"; fi
-            uv run nf_core_stats "$PIPELINE" --destination duckdb $EXTRA_ARGS
+            EXTRA_ARGS=()
+            if [ "$PIPELINE" = "github" ]; then EXTRA_ARGS=(--max-repos 25 --sample-issues); fi
+            uv run nf_core_stats "$PIPELINE" --destination duckdb "${EXTRA_ARGS[@]}"
           fi
 
       - name: Upload DuckDB artifacts
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        # Slack contains member details (including email); newsletter doesn't run on PRs.
+        if: github.event_name == 'pull_request' && (matrix.pipeline == 'github' || matrix.pipeline == 'citations')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: duckdb-${{ matrix.pipeline }}
-          path: pipeline/nf_core_stats.duckdb
+          path: pipeline/nf_core_stats_bot.duckdb
           retention-days: 7

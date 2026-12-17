@@ -1,0 +1,38 @@
+name: Verify
+
+# Same command as local and agent runs, so a local green
+# means a CI green.
+"on":
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: mise run verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs node, uv and prek from mise.toml / mise.lock and exports
+      # the [env] section, as `mise run` does locally.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      - run: mise run setup
+
+      # Fork PRs get no secrets; verify.sh then skips sources:strict and says so.
+      - name: Verify
+        env:
+          EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_TOKEN }}
+        run: mise run verify

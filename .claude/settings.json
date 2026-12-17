@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mise tasks)",
+      "Bash(mise tasks:*)",
+      "Bash(mise run lint)",
+      "Bash(mise run test)",
+      "Bash(mise run test:*)",
+      "Bash(mise run build)",
+      "Bash(mise run verify)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

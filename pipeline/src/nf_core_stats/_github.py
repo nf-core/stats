@@ -46,8 +46,14 @@ def find_rate_limit_error(exc: BaseException) -> RateLimitError | None:
     return None
 
 
-def get_github_headers(api_token: str = dlt.secrets["sources.github_pipeline.github.api_token"]) -> dict:
-    """Get GitHub API headers with authentication"""
+def get_github_headers(api_token: str | None = None) -> dict:
+    """Get GitHub API headers with authentication.
+
+    The token is resolved here, at call time, not as a default argument: a default would
+    read dlt secrets at import and break `nf_core_stats --help` when no token is set.
+    """
+    if api_token is None:
+        api_token = dlt.secrets.get("sources.github_pipeline.github.api_token")
     if not api_token:
         raise ValueError(
             "GitHub API token is not configured. Please set SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN in your secrets."

@@ -2,24 +2,33 @@
   "name": "stats",
   "version": "0.0.1",
   "scripts": {
-    "build": "evidence build",
-    "build:strict": "evidence build:strict",
+    "build": "evidence build && node scripts/offload-duckdb-wasm.mjs",
+    "build:strict": "evidence build:strict && node scripts/offload-duckdb-wasm.mjs",
     "dev": "evidence dev --open /",
     "test": "evidence build",
     "sources": "evidence sources",
+    "sources:strict": "evidence sources --strict",
     "preview": "evidence preview"
   },
   "engines": {
     "npm": ">=7.0.0",
-    "node": ">=18.0.0 <25.0.0"
+    "node": ">=18.17.0 <27.0.0"
   },
   "type": "module",
   "private": true,
+  "packageManager": "npm@11.21.3",
   "dependencies": {
-    "@evidence-dev/core-components": "^5.4.0",
-    "@evidence-dev/csv": "^1.0.15",
-    "@evidence-dev/duckdb": "^2.0.0",
-    "@evidence-dev/evidence": "^40.1.6",
-    "@evidence-dev/motherduck": "^1.0.5"
+    "@evidence-dev/core-components": "^5.4.2",
+    "@evidence-dev/csv": "^1.0.16",
+    "@evidence-dev/duckdb": "^2.0.1",
+    "@evidence-dev/evidence": "^40.1.8",
+    "@evidence-dev/motherduck": "^1.0.6",
+    "markdown-it": "^14.3.4"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  },
+  "overrides": {
+    "@duckdb/node-api": "1.5.6-r.2"
   }
 }

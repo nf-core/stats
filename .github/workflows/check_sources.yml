@@ -7,6 +7,9 @@ name: Check Sources
       - "sources/**"
       # Evidence version bumps can break the source build.
       - "package.json"
+      - "package-lock.json"
+      - "mise.toml"
+      - "mise.lock"
       - ".github/workflows/check_sources.yml"
 
 permissions:
@@ -20,13 +23,17 @@ jobs:
     # to the change.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: node
 
       - run: npm ci
 
       # Plain `evidence sources` exits 0 even when a query fails; --strict does not.
       - env:
           EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_TOKEN }}
-        run: npx evidence sources --strict
+        run: npm run sources:strict

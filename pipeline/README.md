@@ -40,8 +40,10 @@ SOURCES__SLACK_PIPELINE__SLACK__API_TOKEN                             # slack to
 DESTINATION__MOTHERDUCK__CREDENTIALS__DATABASE="nf_core_stats_bot"    # motherduck database name
 DESTINATION__MOTHERDUCK__CREDENTIALS__PASSWORD                        # motherduck token
 
-# Alternatively, use a local duckdb database for development
-DESTINATION__DUCKDB__CREDENTIALS="./nf_core_stats.duckdb"
+# Alternatively, use a local duckdb database for development.
+# Use an absolute path: a relative one is resolved against the working directory.
+# `mise run` sets this for you, see mise.toml.
+DESTINATION__DUCKDB__CREDENTIALS="$PWD/nf_core_stats_bot.duckdb"
 ```
 
 The `newsletter` pipeline (subscriber counts) reads the AWS SES contact list
@@ -57,8 +59,9 @@ AWS_SECRET_ACCESS_KEY
 
 The credentials need `ses:ListContacts` on the `nf-core-newsletter` contact list.
 
-`dotenv` can retrieve them from 1password automatically, see `.envrc` for more details. If you
-are not using `dotenv`, you need to set these env vars manually.
+To load them from 1Password, copy `../.env.example` to `../.env` and run commands through
+`op run --account nf-core --env-file ../.env -- ...` (see the root `AGENTS.md`), or use direnv
+with `.envrc`.
 
 ## Usage
 
@@ -85,126 +88,8 @@ flag. For the full command line interface, run
 uv run nf_core_stats github --help
 ```
 
-## Database Structure
+## Data schema
 
-### Database Hierarchy
-
-1. **Database**: The highest level container that holds all your data. Think of it as a complete application's worth of data.
-
-2. **Schema**: A logical grouping of tables within a database. Like folders to organize your tables.
-
-3. **Table**: The actual structure that holds your data in rows and columns.
-
-### Recommended Structure
-
-```console
-Database: nf_core_stats
-│
-├── Schema: github
-│   ├── Table: traffic_stats
-│   │   └── (views, clones, timestamps per pipeline)
-│   ├── Table: contributor_stats
-│   │   └── (commits, additions, deletions per author/week)
-│   └── Table: issue_stats
-│       └── (issues and PRs details, PR reviews in issue_stats__reviews)
-│
-├── Schema: slack
-│   └── Table: workspace_stats
-│       └── (user counts, activity metrics)
-│
-├── Schema: newsletter
-│   └── Table: subscriber_stats
-│       └── (newsletter subscriber counts: subscribed, pending, unsubscribed)
-│
-└── Schema: twitter
-    └── Table: account_stats
-        └── (historical account metrics)
-```
-
-### Why this structure?
-
-1. **Single Database**: Yes, keep everything in one database (`nf_core_stats_bot`) as it's all related to nf-core statistics.
-
-2. **Separate Schemas**: Using different schemas for each data source (GitHub, Slack, etc.) is good practice because:
-   - Provides logical separation of concerns
-   - Makes permissions management easier
-   - Helps avoid naming conflicts
-   - Makes it clear where data comes from
-
-3. **Clear Table Names**: Each table has a specific purpose and the hierarchy makes it obvious where to find data.
-
-## Data Schema
-
-### Traffic Stats
-
-- `pipeline_name`: Repository name
-- `timestamp`: Time of the stat collection
-- `views`: Number of views
-- `views_uniques`: Number of unique viewers
-- `clones`: Number of clones
-- `clones_uniques`: Number of unique cloners
-
-**Note**: Traffic stats are optimized to reduce API burden by only collecting data for:
-
-- Repositories updated in the last 6 months (non-archived)
-- Top repositories by star count (configurable limit, default 50)
-
-### Contributor Stats
-
-- `pipeline_name`: Repository name
-- `author`: GitHub username of contributor
-- `avatar_url`: URL to contributor's avatar
-- `week_date`: Week of contribution (YYYY-MM-DD format)
-- `week_additions`: Lines added that week
-- `week_deletions`: Lines deleted that week
-- `week_commits`: Number of commits that week
-- `week_approvals`: Number of approvals that week (currently 0)
-
-### Issue Stats
-
-- `pipeline_name`: Repository name
-- `issue_number`: Issue or PR number
-- `issue_type`: Either "issue" or "pr"
-- `state`: Issue state (open/closed)
-- `created_by`: Username of creator
-- `created_at`: Creation timestamp
-- `updated_at`: Last update timestamp
-- `closed_at`: Closing timestamp (null if still open)
-- `closed_wait_seconds`: Time to close in seconds (null if still open)
-- `first_response_seconds`: Time to first response from someone other than creator
-- `first_responder`: Username of first responder
-- `num_comments`: Number of comments
-- `html_url`: Link to issue/PR
-
-**Note**: Comment fetching is incremental and only occurs when:
-
-- Rate limit allows (>500 requests remaining)
-- Issue has new or changed comments since last run
-
-### Organization Members
-
-- `timestamp`: Time of collection
-- `num_members`: Number of organization members
-
-### Commit Stats
-
-- `pipeline_name`: Repository name
-- `timestamp`: Week start timestamp
-- `number_of_commits`: Number of commits in that week
-
-### Pipeline Information (nfcore_pipelines)
-
-- `name`: Repository name
-- `description`: Repository description
-- `gh_created_at`: GitHub creation timestamp
-- `gh_updated_at`: GitHub last update timestamp
-- `gh_pushed_at`: GitHub last push timestamp
-- `stargazers_count`: Number of stars
-- `watchers_count`: Number of watchers
-- `forks_count`: Number of forks
-- `open_issues_count`: Number of open issues
-- `topics`: List of repository topics
-- `default_branch`: Default branch name
-- `archived`: Whether repository is archived
-- `last_release_date`: Date of latest release (null if no releases)
-- `category`: "pipeline" for nf-core pipelines, "core" for other repositories
+Every pipeline writes to the MotherDuck database `nf_core_stats_bot`, one schema per
+source (`github`, `slack`, `newsletter`, `citations`). Tables, column types, primary keys
+and write modes are in [`docs/database-schemas.md`](../docs/database-schemas.md).

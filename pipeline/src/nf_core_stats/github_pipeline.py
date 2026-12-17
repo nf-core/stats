@@ -16,6 +16,7 @@ from ._github import (
     get_paginated_data,
     github_request,
 )
+from .workflow_runs import workflow_runs
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -194,6 +195,7 @@ def issue_stats(
     updated_at: dlt.sources.incremental[str] = dlt.sources.incremental(
         "updated_at", initial_value="2010-01-01T00:00:00Z"
     ),
+    sample_issues: bool = False,
 ) -> Iterator[dict]:
     """Collect issue and PR stats with incremental comment loading"""
     logger.info(f"Collecting issue and PR stats for {len(repos)} repositories")
@@ -220,7 +222,13 @@ def issue_stats(
         )
 
         try:
-            issues = get_paginated_data(issues_url, headers)
+            if sample_issues:
+                # PR smoke databases start empty. Following every page also costs a
+                # comment lookup per issue and can exhaust the shared GitHub token.
+                sample_url = f"https://api.github.com/repos/{organization}/{name}/issues?state=all&per_page=5"
+                issues = github_request(sample_url, headers).json()
+            else:
+                issues = get_paginated_data(issues_url, headers)
             if not isinstance(issues, list):
                 continue
         except RateLimitError:
@@ -558,12 +566,14 @@ def main(
             "issue_stats",
             "contributor_stats",
             "modules_container_conversion",
+            "workflow_runs",
         ]
     ]
     | None = None,
     traffic_only_active_repos: bool = False,
     traffic_max_repos: int | None = None,
     max_repos: int | None = None,
+    sample_issues: bool = False,
 ):
     """
     Run the github data ingestion pipeline
@@ -578,9 +588,14 @@ def main(
             Limit to the first N org repos across all resources (default None - all repos).
             CI smoke mode: used on PR runs only, to keep feedback fast. Production
             push/schedule runs leave this unset so the dataset stays complete.
+        sample_issues: Read only the five newest issues or PRs per repository in a disposable DuckDB smoke run.
     """
+    if sample_issues and destination != "duckdb":
+        raise ValueError("--sample-issues requires --destination duckdb")
     logger.info("Starting GitHub data pipeline...")
-    pipeline = dlt.pipeline(pipeline_name="github", destination=destination, dataset_name="github")
+    pipeline = dlt.pipeline(
+        pipeline_name="github_smoke" if sample_issues else "github", destination=destination, dataset_name="github"
+    )
 
     # Configuration
     organization = "nf-core"
@@ -600,6 +615,10 @@ def main(
         repos = repos[:max_repos]
         logger.info(f"Smoke mode: limited to {len(repos)} repositories")
 
+    # workflow_runs ends early on a rate limit instead of raising (see its docstring) and
+    # reports the stop here, so the run can still exit non-zero after its data loads.
+    workflow_runs_rate_limited: list[RateLimitError] = []
+
     # Define resources to run (ordered by API call intensity - least to most)
     all_resources = [
         ("org_members", lambda: org_members(organization, headers)),
@@ -612,16 +631,23 @@ def main(
                 organization, headers, repos, only_active_repos=traffic_only_active_repos, max_repos=traffic_max_repos
             ),
         ),
-        ("issue_stats", lambda: issue_stats(organization, headers, repos)),
+        ("issue_stats", lambda: issue_stats(organization, headers, repos, sample_issues=sample_issues)),
         (
             "contributor_stats",
             lambda: contributor_stats(organization, headers, repos),
+        ),
+        (
+            "workflow_runs",
+            lambda: workflow_runs(organization, headers, repos, rate_limited=workflow_runs_rate_limited),
         ),
     ]
     resources_to_run = all_resources if resources is None else filter(lambda x: x[0] in resources, all_resources)
 
     total_rows_processed = 0
     failed_resources = []
+    # Set when a rate limit stops the run. The run must then exit non-zero: the data is
+    # partial, and a green exit would ping healthchecks.io as a healthy, complete run.
+    rate_limit_stop: tuple[str, RateLimitError] | None = None
 
     for resource_name, resource_func in resources_to_run:
         try:
@@ -646,6 +672,7 @@ def main(
             rate_limit_error = find_rate_limit_error(e)
             if rate_limit_error is not None:
                 logger.error(f"❌ Rate limit hit during {resource_name}: {rate_limit_error}. Stopping pipeline.")
+                rate_limit_stop = (resource_name, rate_limit_error)
                 break
             logger.error(f"❌ Failed to process {resource_name}: {e}")
             logger.info("Continuing with next resource...")
@@ -654,6 +681,17 @@ def main(
 
     logger.info("=== PIPELINE COMPLETION SUMMARY ===")
     logger.info(f"Total rows processed across all resources: {total_rows_processed}")
+
+    if rate_limit_stop is None and workflow_runs_rate_limited:
+        rate_limit_stop = ("workflow_runs", workflow_runs_rate_limited[0])
+
+    if rate_limit_stop is not None:
+        stopped_at, stop_error = rate_limit_stop
+        failed = f" Failed before that: {', '.join(failed_resources)}." if failed_resources else ""
+        raise RuntimeError(
+            f"GitHub data pipeline stopped early on a rate limit during {stopped_at}, so the data is "
+            f"partial.{failed} Data already loaded is kept (merge writes), and the next run resumes."
+        ) from stop_error
 
     if failed_resources:
         raise RuntimeError(f"GitHub data pipeline completed with failed resources: {', '.join(failed_resources)}")
