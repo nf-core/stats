@@ -134,28 +134,14 @@ order by timestamp desc
 
 This page tracks several module update metrics for nf-core modules:
 
-1. **New Container Syntax**: Modules that have adopted the new container syntax (measured by the presence of `linux_amd64` in their `meta.yml` files)
+1. **New Container Syntax**: Modules that have adopted the new container syntax (measured by the presence of `linux/amd64` in their `meta.yml` files)
 2. **Version Topics**: Modules that have converted to using version topics (measured by the presence of `topics: versions:` in their `meta.yml` files)
 3. **Wave Containers**: Modules that use `community.wave.seqera.io/library/` containers in their `main.nf` files
 
 These metrics help track the adoption of best practices and standardization efforts across the nf-core modules repository.
 
-```sql modules_history
-select
-    timestamp,
-    total_modules,
-    modules_with_old_pattern,
-    modules_converted,
-    modules_with_topics_version,
-    modules_without_topics_version,
-    modules_with_wave_containers,
-    modules_without_wave_containers,
-from nfcore_db.modules_container_conversion
-order by timestamp desc
-```
-
 <DataTable
-data={modules_history}
+data={modules_stats}
 search=false
 defaultSort={[{ id: 'timestamp', desc: true }]}>
 

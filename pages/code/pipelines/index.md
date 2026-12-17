@@ -66,12 +66,13 @@ select
       'https://nf-co.re/' || name as repository_link,
       *
 from nfcore_db.all_repos
+where category = 'pipeline' and not archived
 order by stargazers_count desc
 ```
 
 <DataTable
 data={pipeline_table}
-defaultSort={[{ id: 'Stargazers', desc: true }]}
+defaultSort={[{ id: 'stargazers_count', desc: true }]}
 search=true
 wrapTitles=true
 totalRow=true

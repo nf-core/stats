@@ -12,7 +12,7 @@ This timeline shows when each nf-core pipeline was in development and when they 
 Each pipeline's lifecycle is visualized with three complementary bar charts:
 
 - **📊 Total Timeline**: Complete tracked time from repository creation to today
-- **🔨 Development Period**: Time from initial commit to **first release**
+- **🔨 Development Period**: Time from repository creation to **first release**
 - **🚀 Post-Release Period**: Time since **first release** (ongoing development)
 
 ```sql lifecycle_summary
@@ -141,7 +141,7 @@ SELECT
     -- Calculate median for better central tendency
     CAST(ROUND(MEDIAN(CASE WHEN status = 'Released' THEN development_days END), 0) AS INTEGER) as median_development_days_released,
     -- Calculate release rate as a percentage of total pipelines
-    ROUND(COUNT(CASE WHEN status = 'Released' THEN 1 END)/ COUNT(*), 1) as release_rate_percent,
+    COUNT(CASE WHEN status = 'Released' THEN 1 END) / COUNT(*) as release_rate_percent,
     -- Add min/max for context
     MIN(CASE WHEN status = 'Released' THEN development_days END) as min_dev_days_released,
     MAX(CASE WHEN status = 'Released' THEN development_days END) as max_dev_days_released,

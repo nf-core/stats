@@ -26,7 +26,8 @@ select
     to_timestamp(timestamp) as date,
     followers_count
 from twitter
-where date between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'
+where date >= '${inputs.range_filtering_a_query.start}'::date
+  and date < '${inputs.range_filtering_a_query.end}'::date + interval '1 day'
 ```
 
 <AreaChart
