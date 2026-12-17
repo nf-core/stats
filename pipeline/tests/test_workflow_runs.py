@@ -1,8 +1,11 @@
 from datetime import date
 from urllib.parse import parse_qs, urlparse
 
+import duckdb
+import pytest
 import requests
 
+from nf_core_stats import github_pipeline
 from nf_core_stats import workflow_runs as wr
 from nf_core_stats._github import RateLimitError
 
@@ -129,3 +132,42 @@ def test_rate_limit_is_reported_to_caller(monkeypatch):
 
     assert rows == []
     assert len(rate_limited) == 1
+
+
+def test_pipeline_reports_limit_after_checkpoint_and_resumes(monkeypatch, tmp_path):
+    database = tmp_path / "smoke.duckdb"
+    pipeline = wr.dlt.pipeline(
+        pipeline_name="workflow_test",
+        pipelines_dir=str(tmp_path),
+        destination=wr.dlt.destinations.duckdb(str(database)),
+        dataset_name="github",
+    )
+    monkeypatch.setattr(github_pipeline.dlt, "pipeline", lambda **kw: pipeline)
+    monkeypatch.setattr(github_pipeline, "get_github_headers", lambda: {})
+    monkeypatch.setattr(github_pipeline, "check_rate_limit", lambda headers: None)
+    repos = [{"name": name} for name in ("first", "second", "third")]
+    monkeypatch.setattr(github_pipeline, "get_paginated_data", lambda *_: repos)
+    calls = []
+
+    def runs(org, repo, since, until, headers):
+        calls.append(repo)
+        if len(calls) == 2:
+            raise RateLimitError("limited")
+        return [_run(["first", "second", "third"].index(repo) + 1)]
+
+    monkeypatch.setattr(wr, "repo_runs", runs)
+    with pytest.raises(RuntimeError, match="rate limit during workflow_runs") as error:
+        github_pipeline.main(destination="duckdb", resources=["workflow_runs"])
+    assert isinstance(error.value.__cause__, RateLimitError)
+    assert calls == ["first", "second"]
+    with duckdb.connect(str(database), read_only=True) as db:
+        assert db.sql("select repo from github.workflow_runs").fetchall() == [("first",)]
+
+    github_pipeline.main(destination="duckdb", resources=["workflow_runs"])
+    assert calls[2:] == ["second", "third", "first"]
+    with duckdb.connect(str(database), read_only=True) as db:
+        assert db.sql("select repo from github.workflow_runs order by id").fetchall() == [
+            ("first",),
+            ("second",),
+            ("third",),
+        ]

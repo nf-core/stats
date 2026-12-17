@@ -45,31 +45,14 @@ def paginate_slack_api(api_call: Callable, data_key: str, description: str, **kw
     cursor = None
 
     while True:
-        try:
-            # Add cursor and limit to kwargs if not already present
-            call_kwargs = {**kwargs, "cursor": cursor, "limit": SLACK_API_LIMIT}
-            response = api_call(**call_kwargs)
-
-            if not response.get("ok"):
-                logger.error(f"Failed to get {description}: {response.get('error', 'Unknown error')}")
-                break
-            batch_data = response.get(data_key, [])
-            all_results.extend(batch_data)
-
-            # Check if there are more pages
-            response_metadata = response.get("response_metadata", {})
-            cursor = response_metadata.get("next_cursor")
-
-            logger.info(f"Retrieved {len(batch_data)} {description} in this batch (total so far: {len(all_results)})")
-
-            if not cursor:
-                break
-
-        except SlackApiError as e:
-            logger.error(f"Slack API error getting {description}: {e}")
-            break
-
-    return all_results
+        # Never publish an incomplete workspace as a drop in membership.
+        response = api_call(**kwargs, cursor=cursor, limit=SLACK_API_LIMIT)
+        if not response.get("ok"):
+            raise ValueError(f"Failed to get {description}: {response.get('error', 'Unknown error')}")
+        all_results.extend(response[data_key])
+        cursor = response.get("response_metadata", {}).get("next_cursor")
+        if not cursor:
+            return all_results
 
 
 def get_active_users_from_billing_info(client: WebClient, valid_user_ids: set[str]) -> set[str]:
@@ -87,7 +70,7 @@ def get_active_users_from_billing_info(client: WebClient, valid_user_ids: set[st
             if not response.get("ok"):
                 raise ValueError(f"Failed to get billable info: {response.get('error', 'Unknown error')}")
 
-            billing_info_batch: dict[str, Any] = response.get("billable_info", {})
+            billing_info_batch: dict[str, Any] = response["billable_info"]
             all_billing_info.update(billing_info_batch)
 
             response_metadata: dict[str, Any] = response.get("response_metadata", {})
@@ -121,7 +104,7 @@ def create_user_detail(user: dict[str, Any], active_user_ids: set[str]) -> dict[
     """Create user detail dictionary from user data"""
     return {
         "id": user["id"],
-        "name": user.get("real_name_normalized", user["name"]),
+        "name": user.get("real_name_normalized") or user.get("name"),
         "email": user.get("profile", {}).get("email"),
         "is_admin": user.get("is_admin", False),
         "is_bot": user.get("is_bot", False),
@@ -132,9 +115,6 @@ def create_user_detail(user: dict[str, Any], active_user_ids: set[str]) -> dict[
 @dlt.source(name="slack")
 def slack_source(api_token: str = dlt.secrets.value) -> list[Any]:
     """DLT source for Slack workspace statistics"""
-    # Add debug logging
-    logger.info(f"Initializing Slack client with token starting with: {api_token[:5]}...")
-
     client = WebClient(token=api_token)
 
     try:
@@ -155,7 +135,7 @@ def slack_stats_resource(client: WebClient) -> Iterator[dict[str, Any]]:
         # Get all users (excluding deleted ones)
         all_members = paginate_slack_api(client.users_list, "members", "users")
         if not all_members:
-            return
+            raise ValueError("Slack users.list returned an empty workspace")
 
         active_account_users = [user for user in all_members if not user.get("deleted", False)]
         valid_user_ids = {user["id"] for user in active_account_users}
