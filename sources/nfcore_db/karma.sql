@@ -15,10 +15,9 @@ events AS (
 
     SELECT reviewer AS login, 'review' AS kind
     FROM (
-        SELECT DISTINCT i.pipeline_name, i.issue_number, r.reviewer
-        FROM github.issue_stats__reviews r
-        JOIN github.issue_stats i ON r._dlt_parent_id = i._dlt_id, params
-        WHERE r.reviewer <> i.created_by AND r.submitted_at >= since
+        SELECT DISTINCT pipeline_name, pr_number, reviewer
+        FROM github.pr_reviews, params
+        WHERE reviewer <> pr_author AND submitted_at >= since
     )
 
     UNION ALL
