@@ -13,7 +13,7 @@ runitor/healthchecks.io), then `Deploy to Cloudflare` rebuilds the site. More de
 `docs/architecture.md`.
 
 Tables, by dlt schema: `github.{nfcore_pipelines, org_members, commit_stats, traffic_stats,
-issue_stats, contributor_stats, modules_container_conversion, workflow_runs}`,
+issue_stats, contributor_stats, modules_container_conversion, pr_reviews, workflow_runs}`,
 `slack.workspace_stats`, `newsletter.subscriber_stats`, `citations.{pipeline_citations,
 publications, publication_pipelines, publication_citations_by_year,
 publication_citation_snapshots}`, and the legacy

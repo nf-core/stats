@@ -38,6 +38,7 @@ def _stub(monkeypatch, *, rate_limited: str | None = None):
     for name in [
         "org_members",
         "modules_container_conversion",
+        "pr_reviews",
         "pipelines",
         "commit_stats",
         "traffic_stats",
@@ -56,7 +57,7 @@ def test_rate_limit_stops_run_and_exits_non_zero(monkeypatch):
         github_pipeline.main(destination="duckdb")
 
     # The run stops at the rate limit instead of firing doomed requests at later resources.
-    assert ran == ["org_members", "modules_container_conversion", "pipelines", "commit_stats"]
+    assert ran == ["org_members", "modules_container_conversion", "pr_reviews", "pipelines", "commit_stats"]
     assert isinstance(excinfo.value.__cause__, RateLimitError)
 
 
@@ -65,7 +66,7 @@ def test_complete_run_succeeds(monkeypatch):
 
     github_pipeline.main(destination="duckdb")
 
-    assert len(ran) == 8
+    assert len(ran) == 9
 
 
 def test_workflow_runs_early_stop_exits_non_zero(monkeypatch):
@@ -74,4 +75,4 @@ def test_workflow_runs_early_stop_exits_non_zero(monkeypatch):
     with pytest.raises(RuntimeError, match="rate limit during workflow_runs"):
         github_pipeline.main(destination="duckdb")
 
-    assert len(ran) == 8
+    assert len(ran) == 9
