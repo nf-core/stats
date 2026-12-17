@@ -151,7 +151,16 @@ jobs:
           IN_SKIP_PIPELINES: ${{ inputs.skip_pipelines }}
           IN_SKIP_MODULES: ${{ inputs.skip_modules }}
           IN_SKIP_SUBWORKFLOWS: ${{ inputs.skip_subworkflows }}
+          # Anyone who has a check's UUID can ping it, so it is a repository secret, set by
+          # the NfCoreStatsMonitoring stack in nf-core/ops (#148).
+          UUID: ${{ secrets.HEALTHCHECK_UUID_STRICT_SYNTAX }}
         run: |
+          # A missing or mistyped secret would make runitor ping nothing, and the
+          # monitor would silently go stale. Fail the run instead.
+          if ! [[ "$UUID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+            echo "::error::Repository secret HEALTHCHECK_UUID_STRICT_SYNTAX is missing or not a healthchecks.io UUID"
+            exit 1
+          fi
           CMD=(uv run nf_core_stats strict-syntax)
           [[ -n "$IN_PIPELINES" ]] && CMD+=(--pipelines "$IN_PIPELINES")
           [[ -n "$IN_MODULES" ]] && CMD+=(--modules "$IN_MODULES")
@@ -159,4 +168,4 @@ jobs:
           [[ "$IN_SKIP_PIPELINES" == "true" ]] && CMD+=(--skip-pipelines)
           [[ "$IN_SKIP_MODULES" == "true" ]] && CMD+=(--skip-modules)
           [[ "$IN_SKIP_SUBWORKFLOWS" == "true" ]] && CMD+=(--skip-subworkflows)
-          runitor -uuid 4080223c-8257-4e7d-ad2b-c34ef493f42f -- "${CMD[@]}"
+          runitor -uuid "$UUID" -- "${CMD[@]}"
