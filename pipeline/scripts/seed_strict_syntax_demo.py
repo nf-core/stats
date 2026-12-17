@@ -316,10 +316,12 @@ def main() -> None:
     parser.add_argument(
         "--database",
         type=Path,
-        default=Path(__file__).resolve().parents[1] / "nf_core_stats_bot.duckdb",
-        help="Path to the DuckDB database to create or replace.",
+        required=True,
+        help="Path to the DuckDB database to create.",
     )
     args = parser.parse_args()
+    if args.database.exists():
+        parser.error("Use a new database path; demo data must not overwrite collected statistics.")
     seed(args.database)
     print(f"Seeded strict syntax demo data in {args.database}")
 

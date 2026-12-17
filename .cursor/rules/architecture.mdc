@@ -11,19 +11,20 @@ This project uses a multi-stage data pipeline to collect statistics from various
 
 Data is collected using `dlt` (Data Load Tool) pipelines located in the `pipeline/` directory.
 
-- **GitHub Stats:** [pipeline/github_pipeline.py](mdc:pipeline/github_pipeline.py)
-- **Slack Stats:** [pipeline/slack_pipeline.py](mdc:pipeline/slack_pipeline.py)
-- **Twitter Stats:** [pipeline/twitter_pipeline.py](mdc:pipeline/twitter_pipeline.py)
+- **GitHub Stats:** [pipeline/src/nf_core_stats/github_pipeline.py](mdc:pipeline/src/nf_core_stats/github_pipeline.py)
+- **Slack Stats:** [pipeline/src/nf_core_stats/slack_pipeline.py](mdc:pipeline/src/nf_core_stats/slack_pipeline.py)
+- **Citations:** [citations_pipeline.py](mdc:pipeline/src/nf_core_stats/citations_pipeline.py)
+- **Newsletter:** [newsletter_pipeline.py](mdc:pipeline/src/nf_core_stats/newsletter_pipeline.py)
 
 These scripts extract data from the respective APIs.
 
 ### 2. Storage Layer (MotherDuck)
 
-The collected data is loaded into MotherDuck. The configuration for the destination can be found in [pipeline/.envrc](mdc:pipeline/.envrc).
+The collected data is loaded into MotherDuck. For local runs use DuckDB, as described in [AGENTS.md](mdc:AGENTS.md).
 
 ### 3. Analytics & Presentation Layer (Evidence)
 
-The frontend is built with the [Evidence](mdc:https:/www.evidence.dev) framework.
+The frontend is built with the [Evidence](https://www.evidence.dev) framework.
 
 - **Configuration:** [evidence.config.yaml](mdc:evidence.config.yaml) defines datasources and theme.
 - **Data Queries:** SQL queries that transform data for visualization are located in the `queries/` directory. For example, see [queries/community/growth_slack_users.sql](mdc:queries/community/growth_slack_users.sql).
