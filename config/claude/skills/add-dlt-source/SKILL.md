@@ -87,8 +87,12 @@ Add to `.github/workflows/run_pipelines.yml` matrix:
 
 ```yaml
 - pipeline: <source>
-  uuid: <generate-new-uuid> # for runitor monitoring
+  healthcheck_secret: HEALTHCHECK_UUID_<SOURCE>
 ```
+
+Never commit a healthchecks.io UUID: anyone who has it can ping the check. Add the check
+and its `HEALTHCHECK_UUID_<SOURCE>` repository secret to the `NfCoreStatsMonitoring` stack in
+nf-core/ops (`alchemy/stats-monitoring/`) and deploy it before the workflow change merges.
 
 Or create separate workflow if pipeline needs special dependencies (like Nextflow).
 

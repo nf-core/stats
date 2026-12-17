@@ -75,14 +75,17 @@ jobs:
       max-parallel: 1
       matrix:
         include:
+          # Each leg pings its healthchecks.io check. Anyone who has a check's UUID can
+          # ping it, so the UUIDs are repository secrets, set by the
+          # NfCoreStatsMonitoring stack in nf-core/ops (#148).
           - pipeline: github
-            uuid: 73f22c65-592a-4368-8fc5-23787c1dc67d
+            healthcheck_secret: HEALTHCHECK_UUID_GITHUB
           - pipeline: slack
-            uuid: 585d7c4f-abc9-49fa-980f-64d950d6fd2b
+            healthcheck_secret: HEALTHCHECK_UUID_SLACK
           - pipeline: citations
-            uuid: 40694d0-50ed-4bb7-919d-463d3555b23f
+            healthcheck_secret: HEALTHCHECK_UUID_CITATIONS
           - pipeline: newsletter
-            uuid: aed8f97c-1c53-4cca-923e-7b969acee876
+            healthcheck_secret: HEALTHCHECK_UUID_NEWSLETTER
     permissions:
       contents: read
       id-token: write # AWS OIDC (newsletter pipeline only)
@@ -120,9 +123,16 @@ jobs:
         if: ${{ !(matrix.pipeline == 'newsletter' && github.event_name == 'pull_request') }}
         env:
           PIPELINE: ${{ matrix.pipeline }}
-          UUID: ${{ matrix.uuid }}
+          UUID_SECRET: ${{ matrix.healthcheck_secret }}
+          UUID: ${{ secrets[matrix.healthcheck_secret] }}
         run: |
           if [ "$USE_RUNITOR" = "true" ]; then
+            # A missing or mistyped secret would make runitor ping nothing, and the
+            # monitor would silently go stale. Fail the run instead.
+            if ! [[ "$UUID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+              echo "::error::Repository secret $UUID_SECRET is missing or not a healthchecks.io UUID"
+              exit 1
+            fi
             # Production (push/schedule): full crawl of every org repo into motherduck.
             # Deliberately NOT capped — a capped run would leave the dataset incomplete.
             # Rate limits are handled in code: the helpers raise RateLimitError and
