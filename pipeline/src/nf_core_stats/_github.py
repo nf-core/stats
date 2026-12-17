@@ -130,18 +130,15 @@ def raise_for_github_errors(response: requests.Response) -> None:
 
     # DLT client handles 429 automatically with retries, but if it still fails after retries, we should fail fast
     if response.status_code == 429:
-        reset_time = response.headers.get("X-RateLimit-Reset", response.headers.get("Retry-After", "0"))
-        reset_datetime = (
-            datetime.fromtimestamp(int(reset_time), tz=timezone.utc) if reset_time.isdigit() else reset_time
-        )
-        logger.error(f"Rate limit hit after retries. Resets at {reset_datetime}. Failing fast.")
+        # Retry-After is a delay or HTTP date, not a Unix timestamp.
         raise RateLimitError(
-            f"GitHub API rate limit hit after automatic retries. Resets at {reset_datetime}.",
+            f"GitHub API rate limit hit after retries (429). reset={response.headers.get('X-RateLimit-Reset')} "
+            f"retry_after={response.headers.get('Retry-After')}",
             response=response,
         )
 
 
-def github_request(url: str, headers: dict) -> requests.Response:
+def github_request(url: str, headers: dict, *, params: dict | None = None) -> requests.Response:
     """Make GitHub API request with rate limit handling using DLT's retry-enabled client
 
     The http_client automatically:
@@ -153,7 +150,7 @@ def github_request(url: str, headers: dict) -> requests.Response:
     Note: For rate limit hits (403/429 with rate-limit markers), we fail fast with
     `RateLimitError` to let DLT's incremental loading resume on the next run.
     """
-    response = http_client.get(url, headers=headers)
+    response = http_client.get(url, headers=headers, params=params)
     raise_for_github_errors(response)
     response.raise_for_status()
     return response
@@ -216,23 +213,9 @@ def get_file_contents(owner: str, repo: str, path: str, headers: dict, ref: str 
     """
     import base64
 
-    # If no ref specified, get the repository's default branch
-    if ref is None:
-        repo_url = f"https://api.github.com/repos/{owner}/{repo}"
-        repo_response = http_client.get(repo_url, headers=headers)
-        repo_response.raise_for_status()
-        ref = repo_response.json()["default_branch"]
-        logger.debug(f"Using default branch '{ref}' for {owner}/{repo}")
-
-    # Remove leading slash if present
-    path = path.lstrip("/")
-
-    url = f"https://api.github.com/repos/{owner}/{repo}/contents/{path}"
-    params = {"ref": ref}
-
-    response = http_client.get(url, headers=headers, params=params)
-    response.raise_for_status()
-
+    # The Contents API defaults to the repo's default branch when ref is omitted.
+    url = f"https://api.github.com/repos/{owner}/{repo}/contents/{path.lstrip('/')}"
+    response = github_request(url, headers, params={"ref": ref} if ref else None)
     data = response.json()
 
     # GitHub returns base64-encoded content
