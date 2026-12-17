@@ -145,9 +145,8 @@ def lint_directory_bulk(repo_path: Path, target_path: Path) -> dict:
 
     try:
         return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        logger.warning("Failed to parse bulk lint output for %s", target_path)
-        return {"errors": [], "warnings": []}
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Failed to parse bulk lint output for {target_path}") from exc
 
 
 def _extract_component_name_from_path(filepath: str, component_type: str) -> str | None:
