@@ -3,7 +3,7 @@ title: Karma
 sidebar_position: 3
 ---
 
-Karma points reward the work that keeps nf-core going, reviews included. They count since 13 November 2026.
+Karma points reward the work that keeps nf-core going, reviews included. They count since 17 December 2026.
 
 | Activity                                       | Points |
 | ---------------------------------------------- | ------ |

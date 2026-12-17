@@ -1,10 +1,10 @@
 USE nf_core_stats_bot;
 
--- Karma points per GitHub user since 2026-11-13:
+-- Karma points per GitHub user since 2026-12-17:
 -- merged PR 3, review of someone else's PR 2 (once per PR), opened issue 1.
 -- Bot and LLM accounts follow BOT_NAMES in https://github.com/ewels/contributor-graphs/blob/main/src/identity.rs
 WITH params AS (
-    SELECT TIMESTAMPTZ '2026-11-13 00:00:00+00' AS since
+    SELECT TIMESTAMPTZ '2026-12-17 00:00:00+00' AS since
 ),
 events AS (
     SELECT created_by AS login, 'pr' AS kind
