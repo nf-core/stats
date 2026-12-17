@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-COMMANDS = ["github", "slack", "citations", "newsletter"]
+COMMANDS = ["github", "slack", "citations", "newsletter", "strict-syntax"]
 CLI = Path(sys.executable).parent / "nf_core_stats"
 
 

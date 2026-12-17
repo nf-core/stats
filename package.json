@@ -22,9 +22,13 @@
     "@evidence-dev/csv": "^1.0.16",
     "@evidence-dev/duckdb": "^2.0.1",
     "@evidence-dev/evidence": "^40.1.8",
-    "@evidence-dev/motherduck": "^1.0.6"
+    "@evidence-dev/motherduck": "^1.0.6",
+    "markdown-it": "^14.3.4"
   },
   "devDependencies": {
     "wrangler": "4.173.1"
+  },
+  "overrides": {
+    "@duckdb/node-api": "1.5.6-r.2"
   }
 }
