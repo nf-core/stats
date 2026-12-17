@@ -154,13 +154,25 @@ def main(
         dataset_name="citations",
     )
 
-    # Publications first: it needs no token and should not wait on Semantic Scholar.
+    # The two sources call different APIs, so one failing (an OpenAlex 429, say) must not
+    # stop the other from loading. Run both, then fail the run if either failed.
+    sources = []
     if resources is None or "publications" in resources:
-        load_info = pipeline.run(publications_source())
-        log_pipeline_stats(pipeline, load_info)
-
+        sources.append(("publications", publications_source))
     if resources is None or "pipeline_citations" in resources:
-        load_info = pipeline.run(semanticscholar_source())
-        log_pipeline_stats(pipeline, load_info)
+        sources.append(("pipeline_citations", semanticscholar_source))
+
+    failed: list[tuple[str, Exception]] = []
+    for name, source in sources:
+        try:
+            load_info = pipeline.run(source())
+            log_pipeline_stats(pipeline, load_info)
+        except Exception as e:
+            logger.error(f"❌ {name} failed: {e}")
+            failed.append((name, e))
+
+    if failed:
+        names = ", ".join(name for name, _ in failed)
+        raise RuntimeError(f"Citation stats data pipeline failed for: {names}") from failed[0][1]
 
     logger.info("Citation stats data pipeline completed successfully!")
