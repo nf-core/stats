@@ -146,18 +146,15 @@ def lint_components(
     if names:
         items = [item for item in items if item["name"] in names]
     lint = lint_modules if kind == "modules" else lint_subworkflows
-    rows, _ = lint(items, snapshot={}, nextflow_version=nextflow_version, modules_dir=modules_dir)
-    return rows
+    return lint(items, nextflow_version=nextflow_version, modules_dir=modules_dir)
 
 
 def lint_modules(
     modules: list[dict],
     *,
-    snapshot: dict[str, dict],
     nextflow_version: str,
-    no_cache: bool = False,
     modules_dir: Path = MODULES_DIR,
-) -> tuple[list[dict], dict[str, dict]]:
+) -> list[dict]:
     if len(modules) <= 5:
         results = _lint_components_individual(
             modules,
@@ -174,18 +171,15 @@ def lint_modules(
             modules_dir=modules_dir,
         )
 
-    updated = {row["name"]: {key: value for key, value in row.items() if key != "name"} for row in results}
-    return results, updated
+    return results
 
 
 def lint_subworkflows(
     subworkflows: list[dict],
     *,
-    snapshot: dict[str, dict],
     nextflow_version: str,
-    no_cache: bool = False,
     modules_dir: Path = MODULES_DIR,
-) -> tuple[list[dict], dict[str, dict]]:
+) -> list[dict]:
     if len(subworkflows) <= 5:
         results = _lint_components_individual(
             subworkflows,
@@ -202,5 +196,4 @@ def lint_subworkflows(
             modules_dir=modules_dir,
         )
 
-    updated = {row["name"]: {key: value for key, value in row.items() if key != "name"} for row in results}
-    return results, updated
+    return results
