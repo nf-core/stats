@@ -1,15 +1,7 @@
+-- Use the same non-archived pipeline population and release dates as the detail page.
 SELECT
-    month,
-    sum(new_repos) OVER (ORDER BY month) AS num_repos,
-    new_repos,
-    lag(new_repos) OVER (ORDER BY month) AS prev_month_new_repos,
-    round((new_repos / lag(new_repos, 1, 1) OVER (ORDER BY month) - 1)::numeric, 1) AS growth_rate
-FROM (
-    SELECT
-        date_trunc('month', gh_created_at) AS month,
-        count(*) AS new_repos
-    FROM nfcore_db.all_repos
-    WHERE gh_created_at IS NOT NULL
-    GROUP BY ALL
-)
-ORDER BY month DESC
+    date AS week,
+    in_development + released AS num_pipelines,
+    released
+FROM nfcore_db.pipeline_numbers
+ORDER BY week DESC

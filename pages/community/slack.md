@@ -17,12 +17,11 @@ group by 1 order by 1 desc
     data={view_days}
     dates=timestamp
     defaultValue="All Time"
-    for
 />
 
 ```users_long_filtered
 select distinct * from slack_users
-where timestamp between '${inputs.range_filtering_a_query.start}' and ('${inputs.range_filtering_a_query.end}'::date + interval '1 day')
+where timestamp between '${inputs.range_filtering_a_query.start}' and '${inputs.range_filtering_a_query.end}'::date
 order by 1 desc
 ```
 
