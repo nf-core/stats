@@ -100,3 +100,31 @@ def test_fresh_runners_restore_results_and_still_write_history(tmp_path, monkeyp
     clones.clear()
     run("forced", no_cache=True)
     assert sorted(clones) == ["demo", "modules"]
+
+
+def test_run_drops_the_superseded_modules_snapshot(tmp_path, monkeypatch):
+    # The old per-repo snapshot duplicated every module's lint output in dlt state.
+    monkeypatch.setattr(ssp, "get_nextflow_version", lambda: "1")
+    monkeypatch.setattr(ssp, "get_nextflow_sha", lambda: "upstream")
+    monkeypatch.setattr(ssp, "get_remote_commit_hash", lambda *_: "module-head")
+    monkeypatch.setattr(ssp, "clone_modules_repo", lambda path: "module-head")
+    monkeypatch.setattr(
+        ssp,
+        "lint_components",
+        lambda kind, names, **kwargs: [dict(name=kind, html_url="url", errors=0, warnings=0, parse_error=False)],
+    )
+    pipeline = dlt.pipeline(
+        pipeline_name="strict_syntax_pipeline",
+        pipelines_dir=str(tmp_path / "runner"),
+        destination=dlt.destinations.duckdb(str(tmp_path / "stats.duckdb")),
+        dataset_name="strict_syntax",
+    )
+    source = ssp.strict_syntax_source(skip_pipelines=True)
+    with pipeline.managed_state() as state:
+        state.setdefault("sources", {}).setdefault(source.name, {})["modules_snapshot"] = {"modules": {"x": {}}}
+
+    pipeline.run(source)
+
+    source_state = pipeline.state["sources"][source.name]
+    assert "modules_snapshot" not in source_state
+    assert set(source_state["component_snapshots"]) == {"modules", "subworkflows"}
