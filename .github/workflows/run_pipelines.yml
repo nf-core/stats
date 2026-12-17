@@ -29,6 +29,8 @@ env:
   # that resource is skipped on PRs.
   SOURCES__GITHUB_PIPELINE__GITHUB__API_TOKEN: ${{ github.event_name == 'pull_request' && github.token || secrets.GH_TOKEN_STATS_PAGE }}
   SOURCES__SLACK_PIPELINE__SLACK__API_TOKEN: ${{ secrets.SLACK_USER_TOKEN }}
+  # Optional: without it, OpenAlex gives the keyless daily budget that all callers share.
+  SOURCES__OPENALEX__API_KEY: ${{ secrets.OPENALEX_API_KEY }}
   # Do not include motherduck tokens in case of a PR event, to avoid accidentically pushing to the prod database
   DESTINATION__MOTHERDUCK__CREDENTIALS__DATABASE: ${{ github.event_name != 'pull_request' && 'nf_core_stats_bot' || '' }}
   DESTINATION__MOTHERDUCK__CREDENTIALS__PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MOTHERDUCK_TOKEN || '' }}
