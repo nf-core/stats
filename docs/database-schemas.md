@@ -63,7 +63,7 @@ incrementally on `updated_at`.
 | `created_at`             | TIMESTAMPTZ |                                                               |
 | `updated_at`             | TIMESTAMPTZ |                                                               |
 | `closed_at`              | TIMESTAMPTZ | NULL while open                                               |
-| `merged_at`              | TIMESTAMPTZ | NULL for issues and unmerged PRs                              |
+| `merged_at`              | TIMESTAMPTZ | PR merge time; NULL for issues, unmerged or older rows        |
 | `closed_wait_seconds`    | DOUBLE      | Seconds from creation to close. NULL while open               |
 | `first_response_seconds` | DOUBLE      | Seconds to the first comment by someone other than the author |
 | `first_responder`        | VARCHAR     | GitHub login of that commenter                                |
@@ -139,6 +139,14 @@ Counts across the `modules/nf-core/` tree of `nf-core/modules`, one row per run.
 | `modules_without_topics_version`  | BIGINT      |                                                    |
 | `modules_with_wave_containers`    | BIGINT      | `main.nf` uses `community.wave.seqera.io/library/` |
 | `modules_without_wave_containers` | BIGINT      |                                                    |
+
+### `github.pr_reviews`
+
+One submitted review per `review_id`, collected with GitHub GraphQL. Join
+`(pipeline_name, pr_number)` to `github.issue_stats.(pipeline_name, issue_number)`.
+`pr_author`, `reviewer`, `state` and `submitted_at` describe the review. Pending
+reviews are excluded. Historical coverage grows as the pipeline scans back to 2018;
+a missing review does not establish that a PR was never reviewed.
 
 ### `github.workflow_runs`
 
