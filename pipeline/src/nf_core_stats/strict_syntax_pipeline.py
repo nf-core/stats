@@ -198,6 +198,8 @@ def strict_syntax_source(
     @cache
     def collect(kind: str) -> list[dict]:
         state = dlt.current.source_state()
+        # Superseded by component_snapshots; it held every module's lint output a second time.
+        state.pop("modules_snapshot", None)
         refresh = no_cache or nf_version == "unknown"
         if kind == "pipelines":
             pipelines = fetch_pipelines()
