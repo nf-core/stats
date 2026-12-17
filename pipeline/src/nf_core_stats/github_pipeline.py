@@ -2,7 +2,7 @@ import io
 import logging
 import zipfile
 from collections.abc import Iterator
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
 import dlt
@@ -14,6 +14,7 @@ from ._github import (
     find_rate_limit_error,
     get_github_headers,
     get_paginated_data,
+    github_graphql,
     github_request,
 )
 from .workflow_runs import workflow_runs
@@ -209,12 +210,11 @@ def issue_stats(
             "Will fetch comments on next run."
         )
 
+    # last_value advances as each repo yields issues. All repos need the same lower bound.
+    since = updated_at.start_value
     for repo in repos:
         name = repo["name"]
-        issues_url = (
-            f"https://api.github.com/repos/{organization}/{name}/issues"
-            f"?state=all&per_page=100&since={updated_at.last_value}"
-        )
+        issues_url = f"https://api.github.com/repos/{organization}/{name}/issues?state=all&per_page=100&since={since}"
 
         try:
             if sample_issues:
@@ -229,15 +229,19 @@ def issue_stats(
         except RateLimitError:
             raise
         except requests.RequestException as e:
-            logger.warning(f"Failed to get issues for {name}: {e}")
-            continue
+            # GitHub returns 410 when issues are disabled. For transient failures,
+            # abort extraction so other repos cannot advance the shared cursor.
+            if e.response is not None and e.response.status_code == 410:
+                logger.info(f"Issues are disabled for {name}")
+                continue
+            raise
 
         repo_processed = processed_issues.setdefault(name, {})
 
         for issue in issues:
             is_pr = "pull_request" in issue
             created_at = datetime.strptime(issue["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            issue_key = str(issue["number"])  # Calculate close time
+            issue_key = str(issue["number"])
             closed_wait = None
             if issue["closed_at"]:
                 closed_at = datetime.strptime(issue["closed_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -267,10 +271,9 @@ def issue_stats(
                     comments = get_paginated_data(comments_url, headers)
                     if isinstance(comments, list):
                         for comment in comments:
-                            if (
-                                comment.get("user", {}).get("login")
-                                and comment["user"]["login"] != issue["user"]["login"]
-                            ):
+                            if (comment.get("user") or {}).get("login") and comment["user"]["login"] != issue["user"][
+                                "login"
+                            ]:
                                 comment_time = datetime.strptime(comment["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
                                     tzinfo=timezone.utc
                                 )
@@ -309,11 +312,181 @@ def issue_stats(
             }
 
 
+# nf-core was created on 2018-01-17. Reviews on pull requests updated before this are not collected.
+PR_REVIEW_HISTORY_START = date(2018, 1, 1)
+# 100 PRs per page. 50 pages is a few busy weeks and stays far under the GraphQL point budget,
+# so the daily run can walk backward through history without a burst that trips a secondary limit.
+PR_REVIEW_PAGE_BUDGET = 50
+_SEARCH_RESULT_CAP = 1000
+
+_PR_SEARCH = """
+query($q: String!, $cursor: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $cursor) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        id
+        number
+        repository { name }
+        author { login __typename }
+        reviews(first: 100) {
+          pageInfo { hasNextPage endCursor }
+          nodes { id state submittedAt author { login __typename } }
+        }
+      }
+    }
+  }
+}
+"""
+
+_REVIEW_PAGE = """
+query($id: ID!, $cursor: String) {
+  node(id: $id) {
+    ... on PullRequest {
+      reviews(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id state submittedAt author { login __typename } }
+      }
+    }
+  }
+}
+"""
+
+
+class _PageBudgetExhaustedError(Exception):
+    """This run's GraphQL page budget is spent. Older history waits for the next run."""
+
+
+class _PageBudget:
+    def __init__(self, limit: int | None):
+        self.limit = limit
+        self.used = 0
+
+    def charge(self) -> None:
+        if self.limit is not None and self.used >= self.limit:
+            raise _PageBudgetExhaustedError
+        self.used += 1
+
+
+def _actor_login(actor: dict | None) -> str | None:
+    """GitHub login, with the `[bot]` suffix the REST API uses for GitHub App accounts."""
+    if not actor:
+        return None
+    login = actor.get("login")
+    if not login:
+        return None
+    if actor.get("__typename") == "Bot" and not login.endswith("[bot]"):
+        return f"{login}[bot]"
+    return login
+
+
+def _review_rows(pr: dict, reviews: list[dict]) -> Iterator[dict]:
+    for review in reviews:
+        if not review or review.get("state") == "PENDING" or not review.get("submittedAt") or not review.get("id"):
+            continue
+        yield {
+            "review_id": review["id"],
+            "pipeline_name": pr["repository"]["name"],
+            "pr_number": pr["number"],
+            "pr_author": _actor_login(pr.get("author")),
+            "reviewer": _actor_login(review.get("author")),
+            "state": review["state"],
+            "submitted_at": review["submittedAt"],
+        }
+
+
+def _reviews_updated(organization: str, headers: dict, start: date, end: date, budget: _PageBudget) -> Iterator[dict]:
+    """Yield submitted reviews on PRs updated in [start, end], splitting ranges over the search cap."""
+    if start > end:
+        return
+
+    query = f"org:{organization} is:pr updated:{start.isoformat()}..{end.isoformat()}"
+    cursor = None
+    saw_count = False
+    while True:
+        budget.charge()
+        search = github_graphql(_PR_SEARCH, {"q": query, "cursor": cursor}, headers)["search"]
+        if not saw_count:
+            saw_count = True
+            count = search["issueCount"]
+            if count > _SEARCH_RESULT_CAP and start < end:
+                mid = start + (end - start) // 2
+                logger.info(f"{count} PRs updated {start}..{end}; splitting the search")
+                yield from _reviews_updated(organization, headers, start, mid, budget)
+                yield from _reviews_updated(organization, headers, mid + timedelta(days=1), end, budget)
+                return
+            if count > _SEARCH_RESULT_CAP:
+                raise RuntimeError(
+                    f"{count} PRs updated on {start} exceed the GitHub search cap; refusing to advance review coverage"
+                )
+            else:
+                logger.info(f"{count} PRs updated {start}..{end}")
+
+        for pr in search["nodes"]:
+            if not pr or "repository" not in pr:
+                continue
+            reviews = pr["reviews"]
+            yield from _review_rows(pr, reviews["nodes"])
+            page = reviews["pageInfo"]
+            while page["hasNextPage"]:
+                budget.charge()
+                reviews = github_graphql(_REVIEW_PAGE, {"id": pr["id"], "cursor": page["endCursor"]}, headers)["node"][
+                    "reviews"
+                ]
+                yield from _review_rows(pr, reviews["nodes"])
+                page = reviews["pageInfo"]
+
+        if not search["pageInfo"]["hasNextPage"]:
+            return
+        cursor = search["pageInfo"]["endCursor"]
+
+
+@dlt.resource(write_disposition="merge", primary_key="review_id", name="pr_reviews")
+def pr_reviews(
+    organization: str,
+    headers: dict,
+    page_budget: int | None = PR_REVIEW_PAGE_BUDGET,
+) -> Iterator[dict]:
+    """Collect submitted PR reviews.
+
+    One GraphQL search returns a page of pull requests with their reviews nested, instead of
+    one REST call per pull request. Each run re-reads pull requests updated in the last two days,
+    then walks older update dates back to `PR_REVIEW_HISTORY_START` within `page_budget` pages.
+    The older-date cursor is saved only after a week finishes, so a budget stop retries that week.
+    """
+    state = dlt.current.resource_state()
+    today = datetime.now(timezone.utc).date()
+    # The latest two days are always re-read: a new review bumps the pull request's update time.
+    yesterday = today - timedelta(days=1)
+    # Extend the overlap after missed schedules; the history cursor only moves backwards.
+    last_scan = date.fromisoformat(state.get("last_review_scan", yesterday.isoformat()))
+    yield from _reviews_updated(organization, headers, min(last_scan, yesterday), today, _PageBudget(None))
+    state["last_review_scan"] = today.isoformat()
+
+    history_before = date.fromisoformat(state.setdefault("history_before", (today - timedelta(days=1)).isoformat()))
+    budget = _PageBudget(page_budget)
+    while history_before > PR_REVIEW_HISTORY_START:
+        week_end = history_before - timedelta(days=1)
+        week_start = max(PR_REVIEW_HISTORY_START, week_end - timedelta(days=6))
+        try:
+            yield from _reviews_updated(organization, headers, week_start, week_end, budget)
+        except _PageBudgetExhaustedError:
+            logger.info(
+                f"PR review page budget reached while scanning {week_start}..{week_end}. "
+                "Older pull requests resume on the next run."
+            )
+            return
+        history_before = week_start
+        state["history_before"] = history_before.isoformat()
+        logger.info(f"PR review history scanned back to {week_start.isoformat()}")
+
+
 @dlt.resource(write_disposition="merge", primary_key=["timestamp"])
 def org_members(organization: str, headers: dict) -> Iterator[dict]:
     """Collect organization member count"""
     logger.info(f"Collecting organization member count for {organization}")
-    members_url = f"https://api.github.com/orgs/{organization}/members"
+    members_url = f"https://api.github.com/orgs/{organization}/members?per_page=100"
 
     members = get_paginated_data(members_url, headers)
     logger.info(f"Found {len(members)} members in {organization}")
@@ -331,11 +504,16 @@ def pipelines(organization: str, headers: dict, repos: list[dict]) -> Iterator[d
     except RateLimitError:
         raise
     except requests.RequestException as e:
-        logger.warning(f"Failed to get pipeline names from nf-core website: {e}")
-        return
+        logger.error(f"Failed to get pipeline names from nf-core website: {e}")
+        raise
 
-    for pipeline_name in pipeline_names.get("pipeline", []):
-        pipeline = next((repo for repo in repos if repo["name"] == pipeline_name), None)
+    names = pipeline_names["pipeline"]
+    if not names or not isinstance(names, list):
+        raise ValueError("Empty or invalid nf-core pipeline registry; refusing to reclassify repositories")
+    repos_by_name = {repo["name"]: repo for repo in repos}
+    pipeline_set = set(names)
+    for pipeline_name in names:
+        pipeline = repos_by_name.get(pipeline_name)
         if not pipeline:
             logger.warning(f"{pipeline_name} is not a pipeline")
             continue
@@ -384,7 +562,7 @@ def pipelines(organization: str, headers: dict, repos: list[dict]) -> Iterator[d
 
     # add all repos that are not pipelines to core_repos
     for repo in repos:
-        if repo["name"] not in pipeline_names.get("pipeline", []):
+        if repo["name"] not in pipeline_set:
             logger.info(f"Adding {repo['name']} to core_repos")
             yield {
                 "name": repo["name"],
@@ -519,7 +697,7 @@ def modules_container_conversion(headers: dict) -> Iterator[dict]:
     modules_without_wave = total_modules - total_with_wave if total_modules else None
 
     result = {
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "total_modules": total_modules,
         "modules_new_container_syntax": total_with_pattern,
         "modules_old_container_syntax": modules_without_pattern,
@@ -549,6 +727,7 @@ def main(
             "contributor_stats",
             "modules_container_conversion",
             "workflow_runs",
+            "pr_reviews",
         ]
     ]
     | None = None,
@@ -589,7 +768,7 @@ def main(
     logger.info("Checking initial rate limit status...")
     check_rate_limit(headers)
 
-    repos_url = f"https://api.github.com/orgs/{organization}/repos"
+    repos_url = f"https://api.github.com/orgs/{organization}/repos?per_page=100"
     repos = get_paginated_data(repos_url, headers)
     logger.info(f"Successfully fetched {len(repos)} repositories from GitHub API")
 
@@ -602,9 +781,14 @@ def main(
     workflow_runs_rate_limited: list[RateLimitError] = []
 
     # Define resources to run (ordered by API call intensity - least to most)
+    # GraphQL reviews sit with the cheap calls. The page budget keeps a backfill from
+    # bursting the shared token before the REST resources run. Smoke mode still refreshes
+    # the last two days, and caps the history walk at one page.
+    review_budget = 1 if max_repos else PR_REVIEW_PAGE_BUDGET
     all_resources = [
         ("org_members", lambda: org_members(organization, headers)),
         ("modules_container_conversion", lambda: modules_container_conversion(headers)),
+        ("pr_reviews", lambda: pr_reviews(organization, headers, page_budget=review_budget)),
         ("nfcore_pipelines", lambda: pipelines(organization, headers, repos)),
         ("commit_stats", lambda: commit_stats(organization, headers, repos)),
         (

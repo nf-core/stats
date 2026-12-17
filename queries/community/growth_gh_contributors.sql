@@ -2,8 +2,8 @@ with first_contributions as (
     select
         username,
         date_trunc('month', min(timestamp)) as first_contribution_month
-    from community_github_contributors
-    where week_commits > 0  -- only count actual contributors
+    from nfcore_db.community_github_contributors
+    where week_commits > 0 and username is not null and timestamp is not null  -- only count actual contributors
     group by username
 ),
 monthly_new_contributors as (

@@ -13,10 +13,10 @@ Here are the latest stats of who has contributed the greatest number of commits.
 
 Remember:
 
-- There is more to contributing than commits! We're not counting issue comments, reviews or anything else here.
+- Commits are one part of contributing. Pull requests opened and reviewed are on the [Pull Requests](/code/pull_requests) page.
 - People merging pull-requests get bonus commit counts from those merge commits.
 - Some people commit often, others not so much. So it's not a perfect representation of amount of work - just a bit of fun!
-- master branch only, and all of the other caveats..
+- Only commits on the default branch are included.
 
 <DataTable
 data={code_contributors_leaderboard}
@@ -55,7 +55,7 @@ SELECT
     CAST(timestamp AS DATE) AS timestamp,
     week_commits
 FROM nfcore_db.community_github_contributors
-WHERE username IN (SELECT author FROM nfcore_db.gh_contributors ORDER BY total_sum_commits DESC LIMIT 10)
+WHERE username IN (SELECT author FROM nfcore_db.gh_contributors GROUP BY author ORDER BY SUM(total_sum_commits) DESC, author LIMIT 10)
 AND week_commits > 0
 AND timestamp >= '${inputs.date_range.start}'
 AND timestamp <= '${inputs.date_range.end}'
@@ -68,7 +68,7 @@ SELECT
     CAST(timestamp AS DATE) AS timestamp,
     week_additions
 FROM nfcore_db.community_github_contributors
-WHERE username IN (SELECT author FROM nfcore_db.gh_contributors ORDER BY total_sum_additions DESC LIMIT 10)
+WHERE username IN (SELECT author FROM nfcore_db.gh_contributors GROUP BY author ORDER BY SUM(total_sum_additions) DESC, author LIMIT 10)
 AND week_additions > 0
 AND timestamp >= '${inputs.date_range.start}'
 AND timestamp <= '${inputs.date_range.end}'
@@ -81,7 +81,7 @@ SELECT
     CAST(timestamp AS DATE) AS timestamp,
     -1 * week_deletions as week_deletions
 FROM nfcore_db.community_github_contributors
-WHERE username IN (SELECT author FROM nfcore_db.gh_contributors ORDER BY total_sum_deletions DESC LIMIT 10)
+WHERE username IN (SELECT author FROM nfcore_db.gh_contributors GROUP BY author ORDER BY SUM(total_sum_deletions) DESC, author LIMIT 10)
 AND week_deletions > 0
 AND timestamp >= '${inputs.date_range.start}'
 AND timestamp <= '${inputs.date_range.end}'

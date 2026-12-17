@@ -2,9 +2,9 @@ USE nf_core_stats_bot;
 
 -- Pipeline numbers over time - using existing github.nfcore_pipelines table
 WITH date_series AS (
-  -- Generate monthly series from first pipeline to today
+  -- Generate weekly series from first pipeline to today
   SELECT UNNEST(generate_series(
-    date_trunc('week', (SELECT MIN(gh_created_at) FROM github.nfcore_pipelines WHERE NOT archived)),
+    date_trunc('week', (SELECT MIN(gh_created_at) FROM github.nfcore_pipelines WHERE NOT archived AND category = 'pipeline')),
     date_trunc('week', CURRENT_DATE),
     INTERVAL '1 week'
   )) AS date

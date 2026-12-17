@@ -11,7 +11,7 @@
    * Output is keyed by pipeline name with pipeline_stats, issue_stats,
    * and contributor_stats sub-objects.
    */
-  function buildStatsJson() {
+  function buildStatsJson(pipelineStats, issueStats, contributorStats) {
     // Index issue stats by pipeline name
     const issuesByPipeline = {};
     if (issueStats) {
@@ -65,8 +65,7 @@
   }
 
   function downloadJson() {
-    const data = buildStatsJson();
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
+    const blob = new Blob([JSON.stringify(statsData, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
@@ -79,12 +78,12 @@
     URL.revokeObjectURL(url);
   }
 
-  $: statsData = buildStatsJson();
+  $: statsData = buildStatsJson(pipelineStats, issueStats, contributorStats);
   $: pipelineCount = Object.keys(statsData).length;
 </script>
 
 <div class="download-section">
-  <button class="download-btn" on:click={downloadJson}>
+  <button class="download-btn" disabled={!pipelineCount} on:click={downloadJson}>
     Download nf-core-stats.json
   </button>
   <span class="pipeline-count">{pipelineCount} pipelines included</span>
