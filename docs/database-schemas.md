@@ -63,6 +63,7 @@ incrementally on `updated_at`.
 | `created_at`             | TIMESTAMPTZ |                                                               |
 | `updated_at`             | TIMESTAMPTZ |                                                               |
 | `closed_at`              | TIMESTAMPTZ | NULL while open                                               |
+| `merged_at`              | TIMESTAMPTZ | NULL for issues and unmerged PRs                              |
 | `closed_wait_seconds`    | DOUBLE      | Seconds from creation to close. NULL while open               |
 | `first_response_seconds` | DOUBLE      | Seconds to the first comment by someone other than the author |
 | `first_responder`        | VARCHAR     | GitHub login of that commenter                                |
