@@ -1,3 +1,4 @@
+import time
 from datetime import datetime, timezone
 
 import dlt
@@ -156,17 +157,45 @@ def github_request(url: str, headers: dict, *, params: dict | None = None) -> re
     return response
 
 
+# A secondary limit on GraphQL (GitHub caps server CPU time per minute, and nested search
+# queries are expensive) answers 403 with a short Retry-After while the hourly quota is untouched.
+# Waiting it out is what GitHub asks for; aborting would lose the whole nightly run.
+GRAPHQL_SECONDARY_LIMIT_RETRIES = 3
+GRAPHQL_MAX_RETRY_AFTER = 300
+
+
+def _secondary_retry_after(response: requests.Response) -> int | None:
+    """Seconds to wait for a secondary rate limit, or None if this is not one worth waiting for."""
+    if response.status_code not in (403, 429) or response.headers.get("X-RateLimit-Remaining") == "0":
+        return None
+    retry_after = response.headers.get("Retry-After")
+    if retry_after is None or not retry_after.isdigit():
+        return None
+    seconds = int(retry_after)
+    return seconds if seconds <= GRAPHQL_MAX_RETRY_AFTER else None
+
+
 def github_graphql(query: str, variables: dict, headers: dict) -> dict:
     """Run a GitHub GraphQL query and return its `data`.
 
+    A secondary rate limit with a short Retry-After is waited out and retried a few times.
     A GraphQL rate limit arrives as HTTP 200 with an error of type `RATE_LIMITED`,
     which still raises `RateLimitError` so the run stops instead of retrying blindly.
     """
-    response = http_client.post(
-        "https://api.github.com/graphql",
-        json={"query": query, "variables": variables},
-        headers=headers,
-    )
+    for attempt in range(GRAPHQL_SECONDARY_LIMIT_RETRIES + 1):
+        response = http_client.post(
+            "https://api.github.com/graphql",
+            json={"query": query, "variables": variables},
+            headers=headers,
+        )
+        wait = _secondary_retry_after(response)
+        if wait is None or attempt == GRAPHQL_SECONDARY_LIMIT_RETRIES:
+            break
+        logger.warning(
+            f"GraphQL secondary rate limit ({response.status_code}); waiting {wait}s "
+            f"(retry {attempt + 1}/{GRAPHQL_SECONDARY_LIMIT_RETRIES})"
+        )
+        time.sleep(wait)
     raise_for_github_errors(response)
     response.raise_for_status()
     body = response.json()
