@@ -60,7 +60,7 @@ AWS_SECRET_ACCESS_KEY
 The credentials need `ses:ListContacts` on the `nf-core-newsletter` contact list.
 
 To load them from 1Password, copy `../.env.example` to `../.env` and run commands through
-`op run --account nf-core --env-file ../.env -- ...` (see the root `AGENTS.md`), or use direnv
+`op run --account nf-core.1password.eu --env-file ../.env -- ...` (see the root `AGENTS.md`), or use direnv
 with `.envrc`.
 
 ## Usage

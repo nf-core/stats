@@ -21,6 +21,8 @@ mise run dev
 Verification runs lint, offline tests and a dashboard build. Without a MotherDuck token
 the build can pass with empty charts. To check SQL against live data, copy
 `.env.example` to `.env` and run `mise run verify:op` with 1Password access to nf-core.
+That reads MotherDuck through the read-only item `MotherDuck stats read-only token` (Dev vault);
+only the pipelines that load data use a write-capable token.
 Never commit the resolved credentials.
 
 - [Setup, data access and local DuckDB](AGENTS.md)

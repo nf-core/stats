@@ -47,7 +47,7 @@ run = "bash scripts/verify.sh"
 
 [tasks."verify:op"]
 description = "verify with secrets from 1Password (needs `op` signed in to nf-core and a .env of op:// refs)"
-run = "op run --account nf-core --env-file .env -- bash scripts/verify.sh"
+run = "op run --account nf-core.1password.eu --env-file .env -- bash scripts/verify.sh"
 
 [tasks.dev]
 description = "Start the dashboard dev server on port 3000"

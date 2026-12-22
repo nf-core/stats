@@ -34,5 +34,5 @@ jobs:
       # Fork PRs get no secrets; verify.sh then skips sources:strict and says so.
       - name: Verify
         env:
-          EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_TOKEN }}
+          EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_READ_ONLY_TOKEN || secrets.MOTHERDUCK_TOKEN }}
         run: mise run verify

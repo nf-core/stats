@@ -48,7 +48,7 @@ jobs:
       - name: Fetch data from MotherDuck
         run: npm run sources:strict
         env:
-          EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_TOKEN }}
+          EVIDENCE_SOURCE__nfcore_db__token: ${{ secrets.MOTHERDUCK_READ_ONLY_TOKEN || secrets.MOTHERDUCK_TOKEN }}
 
       - name: Build
         run: npm run build
