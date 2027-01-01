@@ -26,7 +26,7 @@
     "markdown-it": "^14.3.4"
   },
   "devDependencies": {
-    "wrangler": "4.173.1"
+    "wrangler": "4.177.0"
   },
   "overrides": {
     "@duckdb/node-api": "1.5.6-r.2"
