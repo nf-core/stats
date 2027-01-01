@@ -23,7 +23,7 @@
     "@evidence-dev/duckdb": "^2.0.1",
     "@evidence-dev/evidence": "^40.1.8",
     "@evidence-dev/motherduck": "^1.0.6",
-    "markdown-it": "^14.3.4"
+    "markdown-it": "^15.0.0"
   },
   "devDependencies": {
     "wrangler": "4.173.1"
